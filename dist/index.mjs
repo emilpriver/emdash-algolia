@@ -769,7 +769,10 @@ async function handleAdmin(ctx) {
 	if (interaction.type === "block_action" && interaction.action_id === "reindex") {
 		const step = await reindexStep(ctx);
 		const page = renderPage(await read(), collections);
-		if (!step.collection && step.done) return toast(page, "Nothing to reindex. Save an Application ID, write key, and an enabled index.", "error");
+		if (!step.collection && step.done) {
+			const snapshot = await read();
+			return toast(page, !snapshot.appId ? "Save an Application ID before reindexing." : !snapshot.writeKeySet ? "Save a write key before reindexing." : snapshot.indexes.some((row) => row.enabled) ? "Nothing to reindex." : "Turn on Sync for a collection and save before reindexing.", "error");
+		}
 		const name = step.collection ?? "entries";
 		const detail = step.failed > 0 ? ` ${step.failed} failed.` : "";
 		return toast(page, step.done ? `Indexed ${step.indexed} published entries in ${name}.${detail} Reindex is complete.` : `Indexed ${step.indexed} published entries in ${name}.${detail} Click Reindex to continue.`, step.failed > 0 ? "error" : "success");

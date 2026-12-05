@@ -30,50 +30,57 @@ function actionButtonStyle(kind, disabled) {
 		opacity: disabled ? .6 : 1
 	};
 }
-function SearchDays({ days }) {
-	if (days.length === 0) return /* @__PURE__ */ jsx("span", { children: "No daily search counts in this window." });
+function barLabel(date, interval) {
+	return interval === "month" ? date : date.slice(5);
+}
+function SearchDays({ days, interval }) {
+	if (days.length === 0) return /* @__PURE__ */ jsx("span", { children: "No search counts in this range." });
 	const peak = Math.max(...days.map((day) => day.count), 1);
 	return /* @__PURE__ */ jsx("div", {
-		role: "img",
-		"aria-label": days.map((day) => `${day.date}: ${day.count}`).join(", "),
-		style: {
-			display: "grid",
-			gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
-			gap: "0.35rem",
-			alignItems: "end"
-		},
-		children: days.map((day) => /* @__PURE__ */ jsxs("div", {
+		style: { overflowX: "auto" },
+		children: /* @__PURE__ */ jsx("div", {
+			role: "img",
+			"aria-label": days.map((day) => `${day.date}: ${day.count}`).join(", "),
 			style: {
 				display: "grid",
-				gap: "0.25rem",
-				justifyItems: "center"
+				gridTemplateColumns: `repeat(${days.length}, minmax(2.2rem, 1fr))`,
+				gap: "0.35rem",
+				alignItems: "end",
+				minWidth: "100%"
 			},
-			children: [
-				/* @__PURE__ */ jsx("span", {
-					style: { fontSize: "0.75rem" },
-					children: day.count
-				}),
-				/* @__PURE__ */ jsx("div", {
-					style: {
-						height: "5rem",
-						width: "100%",
-						display: "flex",
-						alignItems: "flex-end"
-					},
-					children: /* @__PURE__ */ jsx("div", { style: {
-						width: "100%",
-						height: `${Math.round(day.count / peak * 100)}%`,
-						minHeight: day.count > 0 ? "2px" : 0,
-						background: "#1c1917",
-						borderRadius: "0.15rem 0.15rem 0 0"
-					} })
-				}),
-				/* @__PURE__ */ jsx("span", {
-					style: { fontSize: "0.7rem" },
-					children: day.date.slice(5)
-				})
-			]
-		}, day.date))
+			children: days.map((day) => /* @__PURE__ */ jsxs("div", {
+				style: {
+					display: "grid",
+					gap: "0.25rem",
+					justifyItems: "center"
+				},
+				children: [
+					/* @__PURE__ */ jsx("span", {
+						style: { fontSize: "0.75rem" },
+						children: day.count
+					}),
+					/* @__PURE__ */ jsx("div", {
+						style: {
+							height: "5rem",
+							width: "100%",
+							display: "flex",
+							alignItems: "flex-end"
+						},
+						children: /* @__PURE__ */ jsx("div", { style: {
+							width: "100%",
+							height: `${Math.round(day.count / peak * 100)}%`,
+							minHeight: day.count > 0 ? "2px" : 0,
+							background: "#1c1917",
+							borderRadius: "0.15rem 0.15rem 0 0"
+						} })
+					}),
+					/* @__PURE__ */ jsx("span", {
+						style: { fontSize: "0.7rem" },
+						children: barLabel(day.date, interval)
+					})
+				]
+			}, day.date))
+		})
 	});
 }
 function SyncProgress({ run }) {
@@ -249,14 +256,24 @@ function SyncPage() {
 		]
 	});
 }
+const selectStyle = {
+	font: "inherit",
+	padding: "0.4rem 0.5rem"
+};
 function AnalyticsPage() {
 	const [stats, setStats] = useState(null);
 	const [error, setError] = useState(null);
 	const [pending, setPending] = useState(false);
+	const [rangeDays, setRangeDays] = useState(8);
+	const [interval, setInterval] = useState("day");
 	const load = useCallback(async () => {
 		setPending(true);
 		try {
-			const response = await apiFetch(ANALYTICS_URL);
+			const params = new URLSearchParams({
+				days: String(rangeDays),
+				interval
+			});
+			const response = await apiFetch(`${ANALYTICS_URL}?${params}`);
 			setStats(await parseApiResponse(response, "Could not load analytics."));
 			setError(null);
 		} catch (cause) {
@@ -264,7 +281,7 @@ function AnalyticsPage() {
 		} finally {
 			setPending(false);
 		}
-	}, []);
+	}, [rangeDays, interval]);
 	useEffect(() => {
 		load();
 	}, [load]);
@@ -283,7 +300,65 @@ function AnalyticsPage() {
 				},
 				children: "Analytics"
 			}),
-			/* @__PURE__ */ jsx("p", { children: "Record counts use the query key. Search counts and the daily bars use the Analytics API key and cover the last 8 days." }),
+			/* @__PURE__ */ jsx("p", { children: "Record counts use the query key. Search counts and the bars use the Analytics API key for the range below." }),
+			/* @__PURE__ */ jsxs("div", {
+				style: {
+					display: "flex",
+					gap: "0.75rem",
+					flexWrap: "wrap"
+				},
+				children: [/* @__PURE__ */ jsxs("label", {
+					style: {
+						display: "grid",
+						gap: "0.25rem"
+					},
+					children: ["Range", /* @__PURE__ */ jsxs("select", {
+						value: rangeDays,
+						disabled: pending,
+						onChange: (event) => setRangeDays(Number(event.target.value)),
+						style: selectStyle,
+						children: [
+							/* @__PURE__ */ jsx("option", {
+								value: 8,
+								children: "Last 8 days"
+							}),
+							/* @__PURE__ */ jsx("option", {
+								value: 30,
+								children: "Last 30 days"
+							}),
+							/* @__PURE__ */ jsx("option", {
+								value: 90,
+								children: "Last 90 days"
+							})
+						]
+					})]
+				}), /* @__PURE__ */ jsxs("label", {
+					style: {
+						display: "grid",
+						gap: "0.25rem"
+					},
+					children: ["Interval", /* @__PURE__ */ jsxs("select", {
+						value: interval,
+						disabled: pending,
+						onChange: (event) => setInterval(event.target.value),
+						style: selectStyle,
+						children: [
+							/* @__PURE__ */ jsx("option", {
+								value: "day",
+								children: "Day"
+							}),
+							/* @__PURE__ */ jsx("option", {
+								value: "week",
+								children: "Week"
+							}),
+							/* @__PURE__ */ jsx("option", {
+								value: "month",
+								children: "Month"
+							})
+						]
+					})]
+				})]
+			}),
 			error ? /* @__PURE__ */ jsx("p", {
 				role: "alert",
 				children: error
@@ -319,8 +394,11 @@ function AnalyticsPage() {
 							/* @__PURE__ */ jsx("strong", { children: row.indexName }),
 							/* @__PURE__ */ jsx("span", { children: row.collections.join(", ") }),
 							/* @__PURE__ */ jsx("span", { children: row.records === null ? "Records unavailable." : `${row.recordsApproximate ? "About " : ""}${row.records} records.` }),
-							/* @__PURE__ */ jsx("span", { children: row.searches === null ? "Searches unavailable." : `${row.searches} searches in the last 8 days.` }),
-							row.searches === null ? null : /* @__PURE__ */ jsx(SearchDays, { days: row.days }),
+							/* @__PURE__ */ jsx("span", { children: row.searches === null ? "Searches unavailable." : `${row.searches} searches.` }),
+							row.searches === null ? null : /* @__PURE__ */ jsx(SearchDays, {
+								days: row.days,
+								interval: stats.interval
+							}),
 							row.error ? /* @__PURE__ */ jsx("span", { children: row.error }) : null
 						]
 					}, row.indexName))

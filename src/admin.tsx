@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { apiFetch, parseApiResponse } from "emdash/plugin-utils";
 
-import type { AnalyticsStatus, SearchDay } from "./analytics-types.js";
+import type { AnalyticsInterval, AnalyticsRange, AnalyticsStatus, SearchDay } from "./analytics-types.js";
 import type { PresenceStatus } from "./presence-types.js";
 import type { SyncRun, SyncStatus } from "./sync-types.js";
 
@@ -36,37 +36,44 @@ function actionButtonStyle(kind: "start" | "stop", disabled: boolean): CSSProper
   };
 }
 
-function SearchDays({ days }: { days: SearchDay[] }) {
-  if (days.length === 0) return <span>No daily search counts in this window.</span>;
+function barLabel(date: string, interval: AnalyticsInterval): string {
+  return interval === "month" ? date : date.slice(5);
+}
+
+function SearchDays({ days, interval }: { days: SearchDay[]; interval: AnalyticsInterval }) {
+  if (days.length === 0) return <span>No search counts in this range.</span>;
   const peak = Math.max(...days.map((day) => day.count), 1);
   return (
-    <div
-      role="img"
-      aria-label={days.map((day) => `${day.date}: ${day.count}`).join(", ")}
-      style={{
-        display: "grid",
-        gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
-        gap: "0.35rem",
-        alignItems: "end",
-      }}
-    >
-      {days.map((day) => (
-        <div key={day.date} style={{ display: "grid", gap: "0.25rem", justifyItems: "center" }}>
-          <span style={{ fontSize: "0.75rem" }}>{day.count}</span>
-          <div style={{ height: "5rem", width: "100%", display: "flex", alignItems: "flex-end" }}>
-            <div
-              style={{
-                width: "100%",
-                height: `${Math.round((day.count / peak) * 100)}%`,
-                minHeight: day.count > 0 ? "2px" : 0,
-                background: "#1c1917",
-                borderRadius: "0.15rem 0.15rem 0 0",
-              }}
-            />
+    <div style={{ overflowX: "auto" }}>
+      <div
+        role="img"
+        aria-label={days.map((day) => `${day.date}: ${day.count}`).join(", ")}
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${days.length}, minmax(2.2rem, 1fr))`,
+          gap: "0.35rem",
+          alignItems: "end",
+          minWidth: "100%",
+        }}
+      >
+        {days.map((day) => (
+          <div key={day.date} style={{ display: "grid", gap: "0.25rem", justifyItems: "center" }}>
+            <span style={{ fontSize: "0.75rem" }}>{day.count}</span>
+            <div style={{ height: "5rem", width: "100%", display: "flex", alignItems: "flex-end" }}>
+              <div
+                style={{
+                  width: "100%",
+                  height: `${Math.round((day.count / peak) * 100)}%`,
+                  minHeight: day.count > 0 ? "2px" : 0,
+                  background: "#1c1917",
+                  borderRadius: "0.15rem 0.15rem 0 0",
+                }}
+              />
+            </div>
+            <span style={{ fontSize: "0.7rem" }}>{barLabel(day.date, interval)}</span>
           </div>
-          <span style={{ fontSize: "0.7rem" }}>{day.date.slice(5)}</span>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -215,15 +222,20 @@ export function SyncPage() {
   );
 }
 
+const selectStyle: CSSProperties = { font: "inherit", padding: "0.4rem 0.5rem" };
+
 export function AnalyticsPage() {
   const [stats, setStats] = useState<AnalyticsStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [rangeDays, setRangeDays] = useState<AnalyticsRange>(8);
+  const [interval, setInterval] = useState<AnalyticsInterval>("day");
 
   const load = useCallback(async () => {
     setPending(true);
     try {
-      const response = await apiFetch(ANALYTICS_URL);
+      const params = new URLSearchParams({ days: String(rangeDays), interval });
+      const response = await apiFetch(`${ANALYTICS_URL}?${params}`);
       setStats(await parseApiResponse<AnalyticsStatus>(response, "Could not load analytics."));
       setError(null);
     } catch (cause) {
@@ -231,7 +243,7 @@ export function AnalyticsPage() {
     } finally {
       setPending(false);
     }
-  }, []);
+  }, [rangeDays, interval]);
 
   useEffect(() => {
     void load();
@@ -242,10 +254,35 @@ export function AnalyticsPage() {
   return (
     <section style={{ display: "grid", gap: "1rem", maxWidth: "40rem" }}>
       <h1 style={{ fontSize: "1.5rem", fontWeight: 600 }}>Analytics</h1>
-      <p>
-        Record counts use the query key. Search counts and the daily bars use the Analytics API key and cover the
-        last 8 days.
-      </p>
+      <p>Record counts use the query key. Search counts and the bars use the Analytics API key for the range below.</p>
+      <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+        <label style={{ display: "grid", gap: "0.25rem" }}>
+          Range
+          <select
+            value={rangeDays}
+            disabled={pending}
+            onChange={(event) => setRangeDays(Number(event.target.value) as AnalyticsRange)}
+            style={selectStyle}
+          >
+            <option value={8}>Last 8 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </select>
+        </label>
+        <label style={{ display: "grid", gap: "0.25rem" }}>
+          Interval
+          <select
+            value={interval}
+            disabled={pending}
+            onChange={(event) => setInterval(event.target.value as AnalyticsInterval)}
+            style={selectStyle}
+          >
+            <option value="day">Day</option>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+          </select>
+        </label>
+      </div>
       {error ? <p role="alert">{error}</p> : null}
       {stats && !stats.configured ? <p role="alert">{stats.message}</p> : null}
       {stats?.configured ? (
@@ -264,9 +301,9 @@ export function AnalyticsPage() {
                       : `${row.recordsApproximate ? "About " : ""}${row.records} records.`}
                   </span>
                   <span>
-                    {row.searches === null ? "Searches unavailable." : `${row.searches} searches in the last 8 days.`}
+                    {row.searches === null ? "Searches unavailable." : `${row.searches} searches.`}
                   </span>
-                  {row.searches === null ? null : <SearchDays days={row.days} />}
+                  {row.searches === null ? null : <SearchDays days={row.days} interval={stats.interval} />}
                   {row.error ? <span>{row.error}</span> : null}
                 </li>
               ))}

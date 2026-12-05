@@ -1,6 +1,6 @@
 import type { PluginContext, RouteContext } from "emdash";
 
-import type { AnalyticsStatus, IndexStat } from "./analytics-types.js";
+import type { AnalyticsInterval, AnalyticsRange, AnalyticsStatus, IndexStat, SearchDay } from "./analytics-types.js";
 import { createAlgoliaClient, type FetchLike } from "./algolia.js";
 import { AlgoliaRequestError } from "./errors.js";
 import { normalizeIndexRows, readSettings, snapshotFromSettings, type IndexRow } from "./settings.js";
@@ -50,6 +50,49 @@ function countOf(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+function isoDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function searchWindow(rangeDays: AnalyticsRange, now = new Date()): { startDate: string; endDate: string } {
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - (rangeDays - 1));
+  return { startDate: isoDay(start), endDate: isoDay(end) };
+}
+
+function queryText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+export function analyticsQuery(input: unknown): { rangeDays: AnalyticsRange; interval: AnalyticsInterval } {
+  const record = isRecord(input) ? input : {};
+  const days = queryText(record.days);
+  const interval = queryText(record.interval);
+  return {
+    rangeDays: days === "30" ? 30 : days === "90" ? 90 : 8,
+    interval: interval === "week" || interval === "month" ? interval : "day",
+  };
+}
+
+function weekStart(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = date.getUTCDay();
+  date.setUTCDate(date.getUTCDate() - (weekday === 0 ? 6 : weekday - 1));
+  return isoDay(date);
+}
+
+export function bucketSearchDays(days: SearchDay[], interval: AnalyticsInterval): SearchDay[] {
+  if (interval === "day") return days;
+  const grouped = new Map<string, number>();
+  for (const day of days) {
+    const key = interval === "week" ? weekStart(day.date) : day.date.slice(0, 7);
+    grouped.set(key, (grouped.get(key) ?? 0) + day.count);
+  }
+  return [...grouped.entries()].map(([date, count]) => ({ date, count }));
+}
+
 function daysOf(value: unknown): Array<{ date: string; count: number }> {
   if (!Array.isArray(value)) return [];
   return value
@@ -97,11 +140,17 @@ async function searchCount(
   apiKey: string,
   region: "us" | "de",
   indexName: string,
+  window: { startDate: string; endDate: string },
   fetchImpl: FetchLike,
-): Promise<{ searches: number | null; days: Array<{ date: string; count: number }>; error: string | null }> {
+): Promise<{ searches: number | null; days: SearchDay[]; error: string | null }> {
   try {
+    const params = new URLSearchParams({
+      index: indexName,
+      startDate: window.startDate,
+      endDate: window.endDate,
+    });
     const response = await fetchImpl(
-      `https://analytics.${region}.algolia.com/2/searches/count?index=${encodeURIComponent(indexName)}`,
+      `https://analytics.${region}.algolia.com/2/searches/count?${params}`,
       {
         method: "GET",
         redirect: "manual",
@@ -130,6 +179,8 @@ async function loadIndex(
   queryKey: string,
   region: "us" | "de",
   index: { indexName: string; collections: string[] },
+  window: { startDate: string; endDate: string },
+  interval: AnalyticsInterval,
   fetchImpl: FetchLike,
 ): Promise<IndexStat> {
   const [records, searches] = await Promise.all([
@@ -140,7 +191,7 @@ async function loadIndex(
           recordsApproximate: false,
           error: "Save a query key to see how many records are in the index.",
         }),
-    searchCount(appId, analyticsKey, region, index.indexName, fetchImpl),
+    searchCount(appId, analyticsKey, region, index.indexName, window, fetchImpl),
   ]);
   const error = [records.error, searches.error].filter((item) => item).join(" ");
   return {
@@ -149,42 +200,54 @@ async function loadIndex(
     records: records.records,
     recordsApproximate: records.recordsApproximate,
     searches: searches.searches,
-    days: searches.days,
+    days: bucketSearchDays(searches.days, interval),
     error: error || null,
   };
 }
 
 export async function handleAnalytics(ctx: RouteContext): Promise<AnalyticsStatus> {
+  const query = analyticsQuery(ctx.input);
+  const window = searchWindow(query.rangeDays);
+  const base = {
+    rangeDays: query.rangeDays,
+    interval: query.interval,
+    startDate: window.startDate,
+    endDate: window.endDate,
+    indexes: [] as IndexStat[],
+  };
   const stored = await readSettings(ctx.settings);
   const snapshot = snapshotFromSettings(stored);
   const analyticsKey = stored.analyticsApiKey;
   if (!snapshot.analyticsKeySet || typeof analyticsKey !== "string") {
-    return { configured: false, message: ANALYTICS_KEY_REQUIRED, region: null, indexes: [] };
+    return { ...base, configured: false, message: ANALYTICS_KEY_REQUIRED, region: null };
   }
   const region = snapshot.analyticsRegion;
   if (!snapshot.appId) {
-    return { configured: true, message: "Save an Application ID before loading stats.", region, indexes: [] };
+    return { ...base, configured: true, message: "Save an Application ID before loading stats.", region };
   }
   const indexes = distinctIndexes(normalizeIndexRows(stored.indexes));
   if (indexes.length === 0) {
     return {
+      ...base,
       configured: true,
       message: "Turn on Sync for a collection and save an index name before loading stats.",
       region,
-      indexes: [],
     };
   }
   const fetchImpl = fetchFrom(ctx);
   if (!fetchImpl) {
-    return { configured: true, message: "Stats could not be loaded.", region, indexes: [] };
+    return { ...base, configured: true, message: "Stats could not be loaded.", region };
   }
   const queryKey = typeof stored.queryApiKey === "string" ? stored.queryApiKey : "";
   return {
+    ...base,
     configured: true,
     message: null,
     region,
     indexes: await Promise.all(
-      indexes.map((index) => loadIndex(snapshot.appId, analyticsKey, queryKey, region, index, fetchImpl)),
+      indexes.map((index) =>
+        loadIndex(snapshot.appId, analyticsKey, queryKey, region, index, window, query.interval, fetchImpl),
+      ),
     ),
   };
 }

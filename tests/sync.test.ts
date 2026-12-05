@@ -15,7 +15,11 @@ describe("background sync", () => {
   it("registers the sync page and a server status route", () => {
     const plugin = createPlugin({ queue: "ALGOLIA_SYNC" });
     expect(emdashAlgolia({ queue: "ALGOLIA_SYNC" }).adminEntry).toBe("emdash-algolia/admin");
-    expect(plugin.admin.entry).toBe("emdash-algolia/admin");
+    expect(plugin.admin.entry).toBeUndefined();
+    expect(plugin.admin.pages?.[0]).toMatchObject({
+      path: "/settings",
+      label: "Configuration",
+    });
     expect(plugin.admin.pages?.map((page) => page.path)).toEqual(["/settings", "/sync", "/analytics"]);
     expect(plugin.admin.pages?.every((page) => page.group === "Algolia")).toBe(true);
     expect(plugin.hooks.cron).toBeTruthy();

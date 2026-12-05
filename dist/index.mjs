@@ -1712,12 +1712,11 @@ function createPlugin(options) {
 			}
 		},
 		admin: {
-			entry: ADMIN_ENTRY,
 			pages: [
 				{
 					path: "/settings",
-					label: "Settings",
-					icon: "magnifying-glass",
+					label: "Configuration",
+					icon: "gear",
 					group: "Algolia"
 				},
 				{

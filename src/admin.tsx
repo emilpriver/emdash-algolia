@@ -338,7 +338,20 @@ export function AlgoliaPresencePanel({
   );
 }
 
+function OpenConfiguration() {
+  useEffect(() => {
+    const location = (
+      globalThis as { location?: { pathname: string; assign: (url: string) => void } }
+    ).location;
+    if (!location) return;
+    const path = location.pathname.replace(/\/+$/, "");
+    if (!path.endsWith("/settings")) location.assign(`${path}/settings`);
+  }, []);
+  return null;
+}
+
 export const pages = {
+  "/": OpenConfiguration,
   "/sync": SyncPage,
   "/analytics": AnalyticsPage,
 };

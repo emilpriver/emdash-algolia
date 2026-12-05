@@ -8,7 +8,9 @@ export declare function AlgoliaPresencePanel({ collection, entry }: {
     updatedAt?: string;
   };
 }): import("react/jsx-runtime").JSX.Element;
+declare function OpenConfiguration(): null;
 export declare const pages: {
+  "/": typeof OpenConfiguration;
   "/sync": typeof SyncPage;
   "/analytics": typeof AnalyticsPage;
 };
@@ -17,3 +19,4 @@ export declare const contentEditorPanels: {
   title: string;
   component: typeof AlgoliaPresencePanel;
 }[];
+export {};

@@ -385,7 +385,17 @@ function AlgoliaPresencePanel({ collection, entry }) {
 		})]
 	});
 }
+function OpenConfiguration() {
+	useEffect(() => {
+		const location = globalThis.location;
+		if (!location) return;
+		const path = location.pathname.replace(/\/+$/, "");
+		if (!path.endsWith("/settings")) location.assign(`${path}/settings`);
+	}, []);
+	return null;
+}
 const pages = {
+	"/": OpenConfiguration,
 	"/sync": SyncPage,
 	"/analytics": AnalyticsPage
 };

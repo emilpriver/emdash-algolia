@@ -77,9 +77,8 @@ export function createPlugin(options: AlgoliaPluginOptions) {
       },
     },
     admin: {
-      entry: ADMIN_ENTRY,
       pages: [
-        { path: "/settings", label: "Settings", icon: "magnifying-glass", group: "Algolia" },
+        { path: "/settings", label: "Configuration", icon: "gear", group: "Algolia" },
         { path: SYNC_PAGE, label: "Sync", icon: "arrows-clockwise", group: "Algolia" },
         { path: ANALYTICS_PAGE, label: "Analytics", icon: "chart-bar", group: "Algolia" },
       ],

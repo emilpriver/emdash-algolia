@@ -16,13 +16,14 @@ export interface IndexRow {
 
 export interface AlgoliaConfig {
   appId: string;
-  adminApiKey: string;
+  writeApiKey: string;
+  queryApiKey: string;
   indexes: IndexRow[];
 }
 
 export interface SettingsSnapshot {
   appId: string;
-  adminKeySet: boolean;
+  writeKeySet: boolean;
   queryKeySet: boolean;
   indexes: IndexRow[];
 }
@@ -51,37 +52,49 @@ export function normalizeIndexRows(value: unknown): IndexRow[] {
   return rows;
 }
 
-export function configFromSettings(values: Record<string, unknown>): AlgoliaConfig | null {
+function credentialsFromSettings(values: Record<string, unknown>): AlgoliaConfig | null {
   const appId = typeof values.appId === "string" ? values.appId.trim() : "";
-  const adminApiKey = typeof values.adminApiKey === "string" ? values.adminApiKey : "";
-  if (!isAppId(appId) || adminApiKey.length === 0) return null;
+  if (!isAppId(appId)) return null;
   return {
     appId,
-    adminApiKey,
+    writeApiKey: typeof values.writeApiKey === "string" ? values.writeApiKey : "",
+    queryApiKey: typeof values.queryApiKey === "string" ? values.queryApiKey : "",
     indexes: normalizeIndexRows(values.indexes),
   };
+}
+
+export function configFromSettings(values: Record<string, unknown>): AlgoliaConfig | null {
+  const config = credentialsFromSettings(values);
+  if (!config || config.writeApiKey.length === 0) return null;
+  return config;
+}
+
+export function searchConfigFromSettings(values: Record<string, unknown>): AlgoliaConfig | null {
+  const config = credentialsFromSettings(values);
+  if (!config || config.queryApiKey.length === 0) return null;
+  return config;
 }
 
 export function snapshotFromSettings(values: Record<string, unknown>): SettingsSnapshot {
   const appId = typeof values.appId === "string" ? values.appId.trim() : "";
   return {
     appId: isAppId(appId) ? appId : "",
-    adminKeySet: typeof values.adminApiKey === "string" && values.adminApiKey.length > 0,
+    writeKeySet: typeof values.writeApiKey === "string" && values.writeApiKey.length > 0,
     queryKeySet: typeof values.queryApiKey === "string" && values.queryApiKey.length > 0,
     indexes: normalizeIndexRows(values.indexes),
   };
 }
 
 export async function readSettings(store: SettingsStore): Promise<Record<string, unknown>> {
-  const [appId, adminApiKey, queryApiKey, indexes] = await Promise.all([
+  const [appId, writeApiKey, queryApiKey, indexes] = await Promise.all([
     store.get("appId"),
-    store.get("adminApiKey"),
+    store.get("writeApiKey"),
     store.get("queryApiKey"),
     store.get("indexes"),
   ]);
   return {
     appId: appId ?? undefined,
-    adminApiKey: adminApiKey ?? undefined,
+    writeApiKey: writeApiKey ?? undefined,
     queryApiKey: queryApiKey ?? undefined,
     indexes: indexes ?? undefined,
   };
@@ -109,10 +122,10 @@ export async function applySettings(
     return { ok: false, message: "Application ID must contain only letters and numbers." };
   }
 
-  const adminApiKey = submittedSecret(values.admin_api_key);
+  const writeApiKey = submittedSecret(values.write_api_key);
   const queryApiKey = submittedSecret(values.query_api_key);
   if (
-    (adminApiKey && adminApiKey.length > SECRET_LIMIT) ||
+    (writeApiKey && writeApiKey.length > SECRET_LIMIT) ||
     (queryApiKey && queryApiKey.length > SECRET_LIMIT)
   ) {
     return { ok: false, message: "API keys must be 256 characters or fewer." };
@@ -149,7 +162,7 @@ export async function applySettings(
   }
 
   try {
-    if (adminApiKey) await store.set("adminApiKey", adminApiKey);
+    if (writeApiKey) await store.set("writeApiKey", writeApiKey);
     if (queryApiKey) await store.set("queryApiKey", queryApiKey);
   } catch (error) {
     if (error instanceof PluginSettingEncryptionError) {

@@ -1,4 +1,5 @@
 import {
+  AlgoliaNotConfiguredError,
   AlgoliaRequestError,
   CollectionNotIndexedError,
   SearchInputError,
@@ -30,9 +31,7 @@ const RETRIEVED = [
   "excerpt",
 ];
 
-export function createAlgoliaClient(config: Pick<AlgoliaConfig, "appId" | "adminApiKey">, fetchImpl: FetchLike) {
-  const appId = config.appId;
-  const apiKey = config.adminApiKey;
+export function createAlgoliaClient(appId: string, apiKey: string, fetchImpl: FetchLike) {
   if (!isAppId(appId)) {
     throw new SearchInputError("Application ID must contain only letters and numbers.");
   }
@@ -146,7 +145,8 @@ export async function runSearch(
   const query = normalizeSearchQuery(input);
   const indexName = indexFor(config, query.collection);
   if (!indexName) throw new CollectionNotIndexedError(query.collection);
-  const client = createAlgoliaClient(config, fetchImpl);
+  if (config.queryApiKey.length === 0) throw new AlgoliaNotConfiguredError();
+  const client = createAlgoliaClient(config.appId, config.queryApiKey, fetchImpl);
   const payload = await client.search(indexName, {
     query: query.query,
     page: query.page,

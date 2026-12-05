@@ -1,4 +1,4 @@
-import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError } from "./errors-DAv_qqYB.mjs";
+import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 import { PluginSettingEncryptionError } from "emdash";
 // src/values.ts
 function isRecord(value) {
@@ -49,35 +49,45 @@ function normalizeIndexRows(value) {
 	}
 	return rows;
 }
-function configFromSettings(values) {
+function credentialsFromSettings(values) {
 	const appId = typeof values.appId === "string" ? values.appId.trim() : "";
-	const adminApiKey = typeof values.adminApiKey === "string" ? values.adminApiKey : "";
-	if (!isAppId(appId) || adminApiKey.length === 0) return null;
+	if (!isAppId(appId)) return null;
 	return {
 		appId,
-		adminApiKey,
+		writeApiKey: typeof values.writeApiKey === "string" ? values.writeApiKey : "",
+		queryApiKey: typeof values.queryApiKey === "string" ? values.queryApiKey : "",
 		indexes: normalizeIndexRows(values.indexes)
 	};
+}
+function configFromSettings(values) {
+	const config = credentialsFromSettings(values);
+	if (!config || config.writeApiKey.length === 0) return null;
+	return config;
+}
+function searchConfigFromSettings(values) {
+	const config = credentialsFromSettings(values);
+	if (!config || config.queryApiKey.length === 0) return null;
+	return config;
 }
 function snapshotFromSettings(values) {
 	const appId = typeof values.appId === "string" ? values.appId.trim() : "";
 	return {
 		appId: isAppId(appId) ? appId : "",
-		adminKeySet: typeof values.adminApiKey === "string" && values.adminApiKey.length > 0,
+		writeKeySet: typeof values.writeApiKey === "string" && values.writeApiKey.length > 0,
 		queryKeySet: typeof values.queryApiKey === "string" && values.queryApiKey.length > 0,
 		indexes: normalizeIndexRows(values.indexes)
 	};
 }
 async function readSettings(store) {
-	const [appId, adminApiKey, queryApiKey, indexes] = await Promise.all([
+	const [appId, writeApiKey, queryApiKey, indexes] = await Promise.all([
 		store.get("appId"),
-		store.get("adminApiKey"),
+		store.get("writeApiKey"),
 		store.get("queryApiKey"),
 		store.get("indexes")
 	]);
 	return {
 		appId: appId ?? void 0,
-		adminApiKey: adminApiKey ?? void 0,
+		writeApiKey: writeApiKey ?? void 0,
 		queryApiKey: queryApiKey ?? void 0,
 		indexes: indexes ?? void 0
 	};
@@ -97,9 +107,9 @@ async function applySettings(store, collections, values) {
 		ok: false,
 		message: "Application ID must contain only letters and numbers."
 	};
-	const adminApiKey = submittedSecret(values.admin_api_key);
+	const writeApiKey = submittedSecret(values.write_api_key);
 	const queryApiKey = submittedSecret(values.query_api_key);
-	if (adminApiKey && adminApiKey.length > SECRET_LIMIT || queryApiKey && queryApiKey.length > SECRET_LIMIT) return {
+	if (writeApiKey && writeApiKey.length > SECRET_LIMIT || queryApiKey && queryApiKey.length > SECRET_LIMIT) return {
 		ok: false,
 		message: "API keys must be 256 characters or fewer."
 	};
@@ -137,7 +147,7 @@ async function applySettings(store, collections, values) {
 		});
 	}
 	try {
-		if (adminApiKey) await store.set("adminApiKey", adminApiKey);
+		if (writeApiKey) await store.set("writeApiKey", writeApiKey);
 		if (queryApiKey) await store.set("queryApiKey", queryApiKey);
 	} catch (error) {
 		if (error instanceof PluginSettingEncryptionError) return {
@@ -181,14 +191,11 @@ const RETRIEVED = [
 	"collection",
 	"excerpt"
 ];
-function createAlgoliaClient(config, fetchImpl) {
-	const appId = config.appId;
-	const apiKey = config.adminApiKey;
+function createAlgoliaClient(appId, apiKey, fetchImpl) {
 	if (!isAppId(appId)) throw new SearchInputError("Application ID must contain only letters and numbers.");
 	const request = async (indexName, objectID, init) => {
 		if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
-		const path = objectID ? `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}` : `/1/indexes/${encodeURIComponent(indexName)}/query`;
-		const response = await fetchImpl(`https://${appId}.algolia.net${path}`, {
+		const response = await fetchImpl(`https://${appId}.algolia.net${objectID ? `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}` : `/1/indexes/${encodeURIComponent(indexName)}/query`}`, {
 			...init,
 			redirect: "manual",
 			headers: {
@@ -262,7 +269,8 @@ async function runSearch(config, input, fetchImpl) {
 	const query = normalizeSearchQuery(input);
 	const indexName = indexFor(config, query.collection);
 	if (!indexName) throw new CollectionNotIndexedError(query.collection);
-	const payload = await createAlgoliaClient(config, fetchImpl).search(indexName, {
+	if (config.queryApiKey.length === 0) throw new AlgoliaNotConfiguredError();
+	const payload = await createAlgoliaClient(config.appId, config.queryApiKey, fetchImpl).search(indexName, {
 		query: query.query,
 		page: query.page,
 		hitsPerPage: query.hitsPerPage,
@@ -282,4 +290,4 @@ async function runSearch(config, input, fetchImpl) {
 		nbPages: count(body.nbPages, hits.length > 0 ? 1 : 0)
 	};
 }
-export { isObjectId as _, PLUGIN_ID as a, truncate as b, SETTINGS_PAGE as c, applySettings as d, configFromSettings as f, indexActionId as g, snapshotFromSettings as h, ENTRYPOINT as i, SYNC_TIMEOUT_MS as l, readSettings as m, normalizeSearchQuery as n, PLUGIN_VERSION as o, normalizeIndexRows as p, runSearch as r, REINDEX_STATE_KEY as s, createAlgoliaClient as t, TEXT_FIELD_TYPES as u, isRecord as v, syncActionId as y };
+export { indexActionId as _, PLUGIN_ID as a, syncActionId as b, SETTINGS_PAGE as c, applySettings as d, configFromSettings as f, snapshotFromSettings as g, searchConfigFromSettings as h, ENTRYPOINT as i, SYNC_TIMEOUT_MS as l, readSettings as m, normalizeSearchQuery as n, PLUGIN_VERSION as o, normalizeIndexRows as p, runSearch as r, REINDEX_STATE_KEY as s, createAlgoliaClient as t, TEXT_FIELD_TYPES as u, isObjectId as v, truncate as x, isRecord as y };

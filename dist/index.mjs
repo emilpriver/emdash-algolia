@@ -1,6 +1,6 @@
 import { definePlugin, extractSearchableFields } from "emdash";
-import { _ as isObjectId, a as PLUGIN_ID, b as truncate, d as applySettings, f as configFromSettings, g as indexActionId, h as snapshotFromSettings, i as ENTRYPOINT, l as SYNC_TIMEOUT_MS, m as readSettings, o as PLUGIN_VERSION, p as normalizeIndexRows, r as runSearch, s as REINDEX_STATE_KEY, t as createAlgoliaClient, u as TEXT_FIELD_TYPES, v as isRecord, y as syncActionId } from "./algolia-B6U7b0SK.mjs";
-import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-DAv_qqYB.mjs";
+import { _ as indexActionId, a as PLUGIN_ID, b as syncActionId, d as applySettings, f as configFromSettings, g as snapshotFromSettings, h as searchConfigFromSettings, i as ENTRYPOINT, l as SYNC_TIMEOUT_MS, m as readSettings, o as PLUGIN_VERSION, p as normalizeIndexRows, r as runSearch, s as REINDEX_STATE_KEY, t as createAlgoliaClient, u as TEXT_FIELD_TYPES, v as isObjectId, x as truncate, y as isRecord } from "./algolia-C2TmldMA.mjs";
+import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.3.3_date-fns@4.4.0_react-do_c0ce1860902ccebee104b84b3a20c9f6/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
 function header(text, opts) {
 	return {
@@ -392,7 +392,7 @@ async function openClient(ctx, collection) {
 		}
 		return {
 			config,
-			client: createAlgoliaClient(config, (url, init) => ctx.http.fetch(url, init))
+			client: createAlgoliaClient(config.appId, config.writeApiKey, (url, init) => ctx.http.fetch(url, init))
 		};
 	} catch (error) {
 		ctx.log.warn("Algolia settings could not be read", { error: errorName(error) });
@@ -646,7 +646,7 @@ function renderPage(snapshot, collections, hits) {
 			initialValue: snapshot.appId,
 			placeholder: "ALGOLIA_APP_ID"
 		}),
-		elements.secretInput("admin_api_key", "Admin API key", { hasValue: snapshot.adminKeySet }),
+		elements.secretInput("write_api_key", "Write API key", { hasValue: snapshot.writeKeySet }),
 		elements.secretInput("query_api_key", "Query API key", { hasValue: snapshot.queryKeySet }),
 		...rows.flatMap((row) => {
 			const label = collections.find((item) => item.slug === row.collection)?.label ?? row.collection;
@@ -660,11 +660,11 @@ function renderPage(snapshot, collections, hits) {
 		})
 	];
 	const enabled = rows.filter((row) => row.enabled);
-	const clearActions = [...snapshot.adminKeySet ? [elements.button("clear_admin_api_key", "Clear admin API key", {
+	const clearActions = [...snapshot.writeKeySet ? [elements.button("clear_write_api_key", "Clear write API key", {
 		style: "danger",
 		confirm: {
-			title: "Clear admin API key?",
-			text: "Indexing and server search stop until you save a new admin key.",
+			title: "Clear write API key?",
+			text: "Indexing stops until you save a new write key.",
 			confirm: "Clear key",
 			deny: "Cancel",
 			style: "danger"
@@ -673,14 +673,14 @@ function renderPage(snapshot, collections, hits) {
 		style: "danger",
 		confirm: {
 			title: "Clear query API key?",
-			text: "The stored query API key will be deleted.",
+			text: "Server search stops until you save a new query key.",
 			confirm: "Clear key",
 			deny: "Cancel"
 		}
 	})] : []];
 	const response = { blocks: [
 		blocks.header("Algolia"),
-		blocks.context("Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Search from the site with emdash-algolia/search. That call reads the admin key on the server. Neither key is returned to the browser. The query API key is stored encrypted and is not used for search."),
+		blocks.context("Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Indexing uses the write key. Search from the site with emdash-algolia/search uses the query key. Both calls stay on the server. Neither key is returned to the browser."),
 		blocks.form({
 			blockId: "settings",
 			fields,
@@ -754,9 +754,9 @@ async function handleAdmin(ctx) {
 		const result = await applySettings(ctx.settings, collections.map((collection) => collection.slug), interaction.values);
 		return toast(renderPage(await read(), collections), result.message, result.ok ? "success" : "error");
 	}
-	if (interaction.type === "block_action" && interaction.action_id === "clear_admin_api_key") {
-		await ctx.settings.delete("adminApiKey");
-		return toast(renderPage(await read(), collections), "Admin API key cleared.", "success");
+	if (interaction.type === "block_action" && interaction.action_id === "clear_write_api_key") {
+		await ctx.settings.delete("writeApiKey");
+		return toast(renderPage(await read(), collections), "Write API key cleared.", "success");
 	}
 	if (interaction.type === "block_action" && interaction.action_id === "clear_query_api_key") {
 		await ctx.settings.delete("queryApiKey");
@@ -769,7 +769,7 @@ async function handleAdmin(ctx) {
 	if (interaction.type === "block_action" && interaction.action_id === "reindex") {
 		const step = await reindexStep(ctx);
 		const page = renderPage(await read(), collections);
-		if (!step.collection && step.done) return toast(page, "Nothing to reindex. Save an Application ID, admin key, and an enabled index.", "error");
+		if (!step.collection && step.done) return toast(page, "Nothing to reindex. Save an Application ID, write key, and an enabled index.", "error");
 		const name = step.collection ?? "entries";
 		const detail = step.failed > 0 ? ` ${step.failed} failed.` : "";
 		return toast(page, step.done ? `Indexed ${step.indexed} published entries in ${name}.${detail} Reindex is complete.` : `Indexed ${step.indexed} published entries in ${name}.${detail} Click Reindex to continue.`, step.failed > 0 ? "error" : "success");
@@ -781,7 +781,7 @@ async function handleAdmin(ctx) {
 		if (typeof collection !== "string" || typeof query !== "string") return toast(page, "Choose a collection and enter a query.", "error");
 		try {
 			const stored = await readSettings(ctx.settings);
-			const config = configFromSettings(stored);
+			const config = searchConfigFromSettings(stored);
 			const fetchImpl = fetchFromContext(ctx);
 			if (!config || !fetchImpl) throw new AlgoliaNotConfiguredError();
 			const result = await runSearch(config, {
@@ -833,15 +833,15 @@ function createPlugin() {
 					label: "Application ID",
 					description: "Algolia Application ID. Letters and numbers only."
 				},
-				adminApiKey: {
+				writeApiKey: {
 					type: "secret",
-					label: "Admin API key",
-					description: "Used on the server to index entries and run search. Never sent to the browser."
+					label: "Write API key",
+					description: "Used on the server to add and remove records. Never sent to the browser."
 				},
 				queryApiKey: {
 					type: "secret",
 					label: "Query API key",
-					description: "Stored encrypted. Search does not use this key."
+					description: "Used on the server to search. Never sent to the browser."
 				}
 			}
 		}

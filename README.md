@@ -28,11 +28,11 @@ export default defineConfig({
 });
 ```
 
-Set `EMDASH_ENCRYPTION_KEY` before saving the API keys. EmDash encrypts the admin and query keys with it. A database backup cannot decrypt them without that key.
+Set `EMDASH_ENCRYPTION_KEY` before saving the API keys. EmDash encrypts the write and query keys with it. A database backup cannot decrypt them without that key.
 
-Open **Algolia** in the admin. Save the Application ID, Admin API key, and Query API key. Leaving a key field blank keeps the saved key. Use **Clear admin API key** or **Clear query API key** to delete one. For each collection, turn on sync and set the Algolia index name. Collections you leave off are not indexed.
+Open **Algolia** in the admin. Save the Application ID, Write API key, and Query API key. Leaving a key field blank keeps the saved key. Use **Clear write API key** or **Clear query API key** to delete one. For each collection, turn on sync and set the Algolia index name. Collections you leave off are not indexed.
 
-The admin key needs `addObject`, `deleteObject`, and search access. Search uses that key on the server. The query API key is stored encrypted and is not used.
+Indexing uses the write key to add and remove records. Search uses the query key on the server. Neither key is returned to the browser. Do not save the Admin API key.
 
 ## Search
 

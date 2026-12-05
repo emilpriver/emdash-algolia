@@ -44,7 +44,7 @@ async function openClient(
     }
     return {
       config,
-      client: createAlgoliaClient(config, (url, init) => ctx.http!.fetch(url, init)),
+      client: createAlgoliaClient(config.appId, config.writeApiKey, (url, init) => ctx.http!.fetch(url, init)),
     };
   } catch (error) {
     ctx.log.warn("Algolia settings could not be read", { error: errorName(error) });

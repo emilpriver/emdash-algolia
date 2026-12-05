@@ -12,7 +12,7 @@ import {
 import { fetchFromContext, reindexStep } from "./indexing.js";
 import {
   applySettings,
-  configFromSettings,
+  searchConfigFromSettings,
   readSettings,
   snapshotFromSettings,
   type IndexRow,
@@ -75,7 +75,7 @@ function renderPage(
       initialValue: snapshot.appId,
       placeholder: "ALGOLIA_APP_ID",
     }),
-    elements.secretInput("admin_api_key", "Admin API key", { hasValue: snapshot.adminKeySet }),
+    elements.secretInput("write_api_key", "Write API key", { hasValue: snapshot.writeKeySet }),
     elements.secretInput("query_api_key", "Query API key", { hasValue: snapshot.queryKeySet }),
     ...rows.flatMap((row) => {
       const collection = collections.find((item) => item.slug === row.collection);
@@ -95,13 +95,13 @@ function renderPage(
 
   const enabled = rows.filter((row) => row.enabled);
   const clearActions = [
-    ...(snapshot.adminKeySet
+    ...(snapshot.writeKeySet
       ? [
-          elements.button("clear_admin_api_key", "Clear admin API key", {
+          elements.button("clear_write_api_key", "Clear write API key", {
             style: "danger" as const,
             confirm: {
-              title: "Clear admin API key?",
-              text: "Indexing and server search stop until you save a new admin key.",
+              title: "Clear write API key?",
+              text: "Indexing stops until you save a new write key.",
               confirm: "Clear key",
               deny: "Cancel",
               style: "danger" as const,
@@ -115,7 +115,7 @@ function renderPage(
             style: "danger" as const,
             confirm: {
               title: "Clear query API key?",
-              text: "The stored query API key will be deleted.",
+              text: "Server search stops until you save a new query key.",
               confirm: "Clear key",
               deny: "Cancel",
             },
@@ -127,7 +127,7 @@ function renderPage(
     blocks: [
       blocks.header("Algolia"),
       blocks.context(
-        "Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Search from the site with emdash-algolia/search. That call reads the admin key on the server. Neither key is returned to the browser. The query API key is stored encrypted and is not used for search.",
+        "Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Indexing uses the write key. Search from the site with emdash-algolia/search uses the query key. Both calls stay on the server. Neither key is returned to the browser.",
       ),
       blocks.form({
         blockId: "settings",
@@ -224,9 +224,9 @@ export async function handleAdmin(ctx: RouteContext): Promise<BlockResponse> {
     return toast(page, result.message, result.ok ? "success" : "error");
   }
 
-  if (interaction.type === "block_action" && interaction.action_id === "clear_admin_api_key") {
-    await ctx.settings.delete("adminApiKey");
-    return toast(renderPage(await read(), collections), "Admin API key cleared.", "success");
+  if (interaction.type === "block_action" && interaction.action_id === "clear_write_api_key") {
+    await ctx.settings.delete("writeApiKey");
+    return toast(renderPage(await read(), collections), "Write API key cleared.", "success");
   }
 
   if (interaction.type === "block_action" && interaction.action_id === "clear_query_api_key") {
@@ -243,7 +243,7 @@ export async function handleAdmin(ctx: RouteContext): Promise<BlockResponse> {
     const step = await reindexStep(ctx);
     const page = renderPage(await read(), collections);
     if (!step.collection && step.done) {
-      return toast(page, "Nothing to reindex. Save an Application ID, admin key, and an enabled index.", "error");
+      return toast(page, "Nothing to reindex. Save an Application ID, write key, and an enabled index.", "error");
     }
     const name = step.collection ?? "entries";
     const detail = step.failed > 0 ? ` ${step.failed} failed.` : "";
@@ -262,7 +262,7 @@ export async function handleAdmin(ctx: RouteContext): Promise<BlockResponse> {
     }
     try {
       const stored = await readSettings(ctx.settings);
-      const config = configFromSettings(stored);
+      const config = searchConfigFromSettings(stored);
       const fetchImpl = fetchFromContext(ctx);
       if (!config || !fetchImpl) throw new AlgoliaNotConfiguredError();
       const result = await runSearch(config, { collection, query, hitsPerPage: 5 }, fetchImpl);

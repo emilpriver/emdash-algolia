@@ -5,7 +5,7 @@ import type {
   RouteContext,
 } from "emdash";
 
-export const ADMIN_KEY = "admin-key-test-value";
+export const WRITE_KEY = "write-key-test-value";
 export const QUERY_KEY = "query-key-test-value";
 export const APP_ID = "ALGOLIAAPP1";
 export const ENTRY_ID = "01HCONTENTID00000000000000";
@@ -104,7 +104,7 @@ export function harness(options?: {
   const store = memoryStore(
     options?.settings ?? {
       appId: APP_ID,
-      adminApiKey: ADMIN_KEY,
+      writeApiKey: WRITE_KEY,
       queryApiKey: QUERY_KEY,
       indexes: configuredIndexes(),
     },

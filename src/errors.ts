@@ -11,7 +11,7 @@ export class AlgoliaNotConfiguredError extends Error {
 
   constructor() {
     super(
-      "Algolia is not configured. Save an Application ID and Admin API key in the Algolia plugin settings.",
+      "Algolia is not configured. Save an Application ID, Write API key, and Query API key in the Algolia plugin settings.",
     );
   }
 }

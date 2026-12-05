@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createPlugin } from "../src/index.js";
 import { reindexStep } from "../src/indexing.js";
-import { ADMIN_KEY, APP_ID, ENTRY_ID, entry, harness } from "./helpers.js";
+import { WRITE_KEY, APP_ID, ENTRY_ID, entry, harness } from "./helpers.js";
 
 async function runHook(
   name: "content:afterSave" | "content:afterPublish" | "content:afterUnpublish" | "content:afterDelete",
@@ -26,7 +26,7 @@ describe("indexing hooks", () => {
       expect.arrayContaining(["content:read", "schema:read", "network:request:unrestricted"]),
     );
     expect(plugin.allowedHosts).toEqual([]);
-    expect(plugin.admin.settingsSchema?.adminApiKey.type).toBe("secret");
+    expect(plugin.admin.settingsSchema?.writeApiKey.type).toBe("secret");
     expect(plugin.admin.settingsSchema?.queryApiKey.type).toBe("secret");
     expect(plugin.id).toBe("emdash-algolia");
     expect(plugin.version).toBe("0.1.0");
@@ -98,9 +98,9 @@ describe("indexing hooks", () => {
       excerpt: "Hello world",
     });
     const headers = new Headers(env.calls[0]?.init?.headers);
-    expect(headers.get("x-algolia-api-key")).toBe(ADMIN_KEY);
+    expect(headers.get("x-algolia-api-key")).toBe(WRITE_KEY);
     expect(headers.get("x-algolia-application-id")).toBe(APP_ID);
-    expect(JSON.stringify(body)).not.toContain(ADMIN_KEY);
+    expect(JSON.stringify(body)).not.toContain(WRITE_KEY);
   });
 
   it("logs an Algolia error and still finishes the save", async () => {

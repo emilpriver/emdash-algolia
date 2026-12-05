@@ -37,15 +37,15 @@ export function createPlugin() {
           label: "Application ID",
           description: "Algolia Application ID. Letters and numbers only.",
         },
-        adminApiKey: {
+        writeApiKey: {
           type: "secret",
-          label: "Admin API key",
-          description: "Used on the server to index entries and run search. Never sent to the browser.",
+          label: "Write API key",
+          description: "Used on the server to add and remove records. Never sent to the browser.",
         },
         queryApiKey: {
           type: "secret",
           label: "Query API key",
-          description: "Stored encrypted. Search does not use this key.",
+          description: "Used on the server to search. Never sent to the browser.",
         },
       },
     },

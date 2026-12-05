@@ -1,7 +1,7 @@
 import { PluginSettingEncryptionError } from "emdash";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ADMIN_KEY, APP_ID, QUERY_KEY, configuredIndexes } from "./helpers.js";
+import { WRITE_KEY, APP_ID, QUERY_KEY, configuredIndexes } from "./helpers.js";
 
 const getPluginSettings = vi.hoisted(() => vi.fn());
 
@@ -30,10 +30,10 @@ describe("search", () => {
     vi.unstubAllGlobals();
   });
 
-  it("queries the enabled index with the stored admin key and returns hits only", async () => {
+  it("queries the enabled index with the stored query key and returns hits only", async () => {
     getPluginSettings.mockResolvedValue({
       appId: APP_ID,
-      adminApiKey: ADMIN_KEY,
+      writeApiKey: WRITE_KEY,
       queryApiKey: QUERY_KEY,
       indexes: configuredIndexes(),
     });
@@ -50,7 +50,7 @@ describe("search", () => {
             collection: "articles",
             excerpt: "Hello world",
             queryApiKey: QUERY_KEY,
-            _highlightResult: { title: { value: ADMIN_KEY } },
+            _highlightResult: { title: { value: WRITE_KEY } },
           },
         ],
         nbHits: 1,
@@ -65,8 +65,8 @@ describe("search", () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`https://${APP_ID}.algolia.net/1/indexes/articles_prod/query`);
-    expect(new Headers(init.headers).get("x-algolia-api-key")).toBe(ADMIN_KEY);
-    expect(new Headers(init.headers).get("x-algolia-api-key")).not.toBe(QUERY_KEY);
+    expect(new Headers(init.headers).get("x-algolia-api-key")).toBe(QUERY_KEY);
+    expect(new Headers(init.headers).get("x-algolia-api-key")).not.toBe(WRITE_KEY);
     expect(result).toEqual({
       hits: [
         {
@@ -85,14 +85,15 @@ describe("search", () => {
       hitsPerPage: 10,
       nbPages: 1,
     });
-    expect(JSON.stringify(result)).not.toContain(ADMIN_KEY);
+    expect(JSON.stringify(result)).not.toContain(WRITE_KEY);
     expect(JSON.stringify(result)).not.toContain(QUERY_KEY);
   });
 
   it("rejects an unknown collection before calling Algolia", async () => {
     getPluginSettings.mockResolvedValue({
       appId: APP_ID,
-      adminApiKey: ADMIN_KEY,
+      writeApiKey: WRITE_KEY,
+      queryApiKey: QUERY_KEY,
       indexes: configuredIndexes(),
     });
     const fetchImpl = vi.fn();
@@ -106,7 +107,8 @@ describe("search", () => {
   it("caps hitsPerPage and refuses to run in the browser", async () => {
     getPluginSettings.mockResolvedValue({
       appId: APP_ID,
-      adminApiKey: ADMIN_KEY,
+      writeApiKey: WRITE_KEY,
+      queryApiKey: QUERY_KEY,
       indexes: configuredIndexes(),
     });
     await expect(search({ collection: "articles", query: "launch", hitsPerPage: 100 })).rejects.toBeInstanceOf(

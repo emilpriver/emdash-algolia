@@ -8,7 +8,7 @@ var SearchInputError = class extends Error {
 var AlgoliaNotConfiguredError = class extends Error {
 	name = "AlgoliaNotConfiguredError";
 	constructor() {
-		super("Algolia is not configured. Save an Application ID and Admin API key in the Algolia plugin settings.");
+		super("Algolia is not configured. Save an Application ID, Write API key, and Query API key in the Algolia plugin settings.");
 	}
 };
 var CollectionNotIndexedError = class extends Error {

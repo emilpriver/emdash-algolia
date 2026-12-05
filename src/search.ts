@@ -4,7 +4,7 @@ import { normalizeSearchQuery, runSearch } from "./algolia.js";
 import type { SearchQuery, SearchResult } from "./search-types.js";
 import { PLUGIN_ID } from "./constants.js";
 import { AlgoliaNotConfiguredError } from "./errors.js";
-import { configFromSettings } from "./settings.js";
+import { searchConfigFromSettings } from "./settings.js";
 import { assertServer } from "./server-guard.js";
 
 export {
@@ -25,7 +25,7 @@ export async function search(input: SearchQuery): Promise<SearchResult> {
     if (error instanceof PluginSettingEncryptionError) throw new AlgoliaNotConfiguredError();
     throw error;
   }
-  const config = configFromSettings(stored);
+  const config = searchConfigFromSettings(stored);
   if (!config) throw new AlgoliaNotConfiguredError();
   return runSearch(config, input, (url, init) => fetch(url, init));
 }

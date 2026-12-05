@@ -213,8 +213,10 @@ const RETRIEVED = [
 ];
 function createAlgoliaClient(appId, apiKey, fetchImpl) {
 	if (!isAppId(appId)) throw new SearchInputError("Application ID must contain only letters and numbers.");
-	const send = async (path, init) => {
-		const response = await fetchImpl(`https://${appId}.algolia.net${path}`, {
+	const writeOrigin = `https://${appId}.algolia.net`;
+	const searchOrigin = `https://${appId}-dsn.algolia.net`;
+	const send = async (origin, path, init) => {
+		const response = await fetchImpl(`${origin}${path}`, {
 			...init,
 			redirect: "manual",
 			headers: {
@@ -224,7 +226,7 @@ function createAlgoliaClient(appId, apiKey, fetchImpl) {
 			}
 		});
 		if (response.status >= 300 && response.status < 400) {
-			await response.arrayBuffer().catch(() => void 0);
+			await response.body?.cancel().catch(() => void 0);
 			throw new AlgoliaRequestError(response.status, `Algolia responded with HTTP ${response.status}.`);
 		}
 		if (!response.ok) {
@@ -235,8 +237,8 @@ function createAlgoliaClient(appId, apiKey, fetchImpl) {
 	};
 	const request = async (indexName, objectID, init) => {
 		if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
-		const path = objectID ? `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}` : `/1/indexes/${encodeURIComponent(indexName)}/query`;
-		return send(path, init);
+		const path = `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}`;
+		return send(writeOrigin, path, init);
 	};
 	return {
 		async saveObject(indexName, record) {
@@ -248,7 +250,7 @@ function createAlgoliaClient(appId, apiKey, fetchImpl) {
 		async saveObjects(indexName, records) {
 			if (records.length === 0) return;
 			if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
-			await (await send(`/1/indexes/${encodeURIComponent(indexName)}/batch`, {
+			await (await send(writeOrigin, `/1/indexes/${encodeURIComponent(indexName)}/batch`, {
 				method: "POST",
 				body: JSON.stringify({ requests: records.map((record) => ({
 					action: "updateObject",
@@ -260,7 +262,8 @@ function createAlgoliaClient(appId, apiKey, fetchImpl) {
 			await (await request(indexName, objectID, { method: "DELETE" })).arrayBuffer();
 		},
 		async search(indexName, body) {
-			return (await request(indexName, null, {
+			if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
+			return (await send(searchOrigin, `/1/indexes/${encodeURIComponent(indexName)}/query`, {
 				method: "POST",
 				body: JSON.stringify(body)
 			})).json();

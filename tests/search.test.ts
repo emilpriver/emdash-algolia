@@ -64,7 +64,7 @@ describe("search", () => {
     const result = await search({ collection: "articles", query: "launch" });
     expect(fetchImpl).toHaveBeenCalledOnce();
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`https://${APP_ID}.algolia.net/1/indexes/articles_prod/query`);
+    expect(url).toBe(`https://${APP_ID}-dsn.algolia.net/1/indexes/articles_prod/query`);
     expect(new Headers(init.headers).get("x-algolia-api-key")).toBe(QUERY_KEY);
     expect(new Headers(init.headers).get("x-algolia-api-key")).not.toBe(WRITE_KEY);
     expect(result).toEqual({

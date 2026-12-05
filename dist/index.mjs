@@ -1,5 +1,5 @@
 import { definePlugin, extractSearchableFields } from "emdash";
-import { A as isRecord, C as configFromSettings, D as snapshotFromSettings, E as searchConfigFromSettings, M as syncActionId, N as truncate, O as indexActionId, S as applySettings, T as readSettings, _ as SYNC_START_BUDGET_MS, a as ANALYTICS_PAGE, b as SYNC_TIMEOUT_MS, c as PLUGIN_VERSION, d as SYNC_CONTINUE_A, f as SYNC_CONTINUE_B, g as SYNC_PAGE, i as ADMIN_ENTRY, j as redact, k as isObjectId, m as SYNC_LOCK_KEY, o as ENTRYPOINT, p as SYNC_HISTORY_KEY, r as runSearch, s as PLUGIN_ID, t as createAlgoliaClient, u as SYNC_BUDGET_MS, v as SYNC_STATE_KEY, w as normalizeIndexRows, x as TEXT_FIELD_TYPES, y as SYNC_TASK } from "./algolia-CV8Q1Id7.mjs";
+import { A as isRecord, C as configFromSettings, D as snapshotFromSettings, E as searchConfigFromSettings, M as syncActionId, N as truncate, O as indexActionId, S as applySettings, T as readSettings, _ as SYNC_START_BUDGET_MS, a as ANALYTICS_PAGE, b as SYNC_TIMEOUT_MS, c as PLUGIN_VERSION, d as SYNC_CONTINUE_A, f as SYNC_CONTINUE_B, g as SYNC_PAGE, i as ADMIN_ENTRY, j as redact, k as isObjectId, m as SYNC_LOCK_KEY, o as ENTRYPOINT, p as SYNC_HISTORY_KEY, r as runSearch, s as PLUGIN_ID, t as createAlgoliaClient, u as SYNC_BUDGET_MS, v as SYNC_STATE_KEY, w as normalizeIndexRows, x as TEXT_FIELD_TYPES, y as SYNC_TASK } from "./algolia-BHh5b7bP.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.2.7_date-fns@4.4.0_react-do_6b0c2c2b5d21151d2a8f30b64c9c1452/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
 function header(text, opts) {
@@ -841,7 +841,7 @@ function failure(error) {
 }
 async function readJson(response, apiKey) {
 	if (response.status >= 300 && response.status < 400) {
-		await response.arrayBuffer().catch(() => void 0);
+		await response.body?.cancel().catch(() => void 0);
 		throw new AlgoliaRequestError(response.status, `Algolia responded with HTTP ${response.status}.`);
 	}
 	if (!response.ok) {

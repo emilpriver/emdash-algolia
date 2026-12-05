@@ -149,7 +149,7 @@ describe("admin settings", () => {
         },
       }),
     );
-    expect(env.calls[0]?.url).toBe(`https://${APP_ID}.algolia.net/1/indexes/articles_prod/query`);
+    expect(env.calls[0]?.url).toBe(`https://${APP_ID}-dsn.algolia.net/1/indexes/articles_prod/query`);
     expect(new Headers(env.calls[0]?.init?.headers).get("x-algolia-api-key")).toBe(QUERY_KEY);
     const serialized = JSON.stringify(response);
     expect(serialized).not.toContain(WRITE_KEY);

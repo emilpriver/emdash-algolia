@@ -40,7 +40,7 @@ describe("analytics", () => {
     const status = await handleAnalytics(route(env.ctx, {}));
     const queryCall = env.calls.find((call) => call.url.endsWith("/query"));
     const analyticsCall = env.calls.find((call) => call.url.includes("analytics.de.algolia.com"));
-    expect(queryCall?.url).toBe(`https://${APP_ID}.algolia.net/1/indexes/articles_prod/query`);
+    expect(queryCall?.url).toBe(`https://${APP_ID}-dsn.algolia.net/1/indexes/articles_prod/query`);
     expect(JSON.parse(String(queryCall?.init?.body))).toMatchObject({
       query: "",
       hitsPerPage: 0,

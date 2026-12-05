@@ -27,5 +27,5 @@ export async function search(input: SearchQuery): Promise<SearchResult> {
   }
   const config = searchConfigFromSettings(stored);
   if (!config) throw new AlgoliaNotConfiguredError();
-  return runSearch(config, input, (url, init) => fetch(url, init));
+  return runSearch(config, input, (url, init) => globalThis.fetch(url, init));
 }

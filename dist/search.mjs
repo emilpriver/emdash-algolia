@@ -1,5 +1,5 @@
 import { PluginSettingEncryptionError, getPluginSettings } from "emdash";
-import { E as searchConfigFromSettings, n as normalizeSearchQuery, r as runSearch, s as PLUGIN_ID } from "./algolia-CV8Q1Id7.mjs";
+import { E as searchConfigFromSettings, n as normalizeSearchQuery, r as runSearch, s as PLUGIN_ID } from "./algolia-BHh5b7bP.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // src/server-guard.ts
 function assertServer() {
@@ -18,6 +18,6 @@ async function search(input) {
 	}
 	const config = searchConfigFromSettings(stored);
 	if (!config) throw new AlgoliaNotConfiguredError();
-	return runSearch(config, input, (url, init) => fetch(url, init));
+	return runSearch(config, input, (url, init) => globalThis.fetch(url, init));
 }
 export { AlgoliaNotConfiguredError, AlgoliaRequestError, CollectionNotIndexedError, SearchInputError, search };

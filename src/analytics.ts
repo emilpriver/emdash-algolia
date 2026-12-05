@@ -31,7 +31,7 @@ function failure(error: unknown): string {
 
 async function readJson(response: Response, apiKey: string): Promise<unknown> {
   if (response.status >= 300 && response.status < 400) {
-    await response.arrayBuffer().catch(() => undefined);
+    await response.body?.cancel().catch(() => undefined);
     throw new AlgoliaRequestError(response.status, `Algolia responded with HTTP ${response.status}.`);
   }
   if (!response.ok) {

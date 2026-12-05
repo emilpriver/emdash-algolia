@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { apiFetch, parseApiResponse } from "emdash/plugin-utils";
 
-import type { AnalyticsInterval, AnalyticsRange, AnalyticsStatus, SearchDay } from "./analytics-types.js";
+import {
+  ANALYTICS_RANGES,
+  type AnalyticsInterval,
+  type AnalyticsRange,
+  type AnalyticsStatus,
+  type SearchDay,
+} from "./analytics-types.js";
 import type { PresenceStatus } from "./presence-types.js";
 import type { SyncRun, SyncStatus } from "./sync-types.js";
 
@@ -228,7 +234,7 @@ export function AnalyticsPage() {
   const [stats, setStats] = useState<AnalyticsStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [rangeDays, setRangeDays] = useState<AnalyticsRange>(8);
+  const [rangeDays, setRangeDays] = useState<AnalyticsRange>(7);
   const [interval, setInterval] = useState<AnalyticsInterval>("day");
 
   const load = useCallback(async () => {
@@ -264,9 +270,11 @@ export function AnalyticsPage() {
             onChange={(event) => setRangeDays(Number(event.target.value) as AnalyticsRange)}
             style={selectStyle}
           >
-            <option value={8}>Last 8 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
+            {ANALYTICS_RANGES.map((days) => (
+              <option key={days} value={days}>
+                {days === 1 ? "Last 1 day" : `Last ${days} days`}
+              </option>
+            ))}
           </select>
         </label>
         <label style={{ display: "grid", gap: "0.25rem" }}>

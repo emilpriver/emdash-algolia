@@ -165,7 +165,7 @@ function renderPage(
           accessory: elements.link("Open sync", { kind: "plugin-page", path: SYNC_PAGE }, { appearance: "primary" }),
         },
       ),
-      blocks.section("Analytics shows the records in each index and the searches Algolia counted over the last 8 days.", {
+      blocks.section("Analytics shows the records in each index and the searches Algolia counted over the last 7 days.", {
         accessory: elements.link(
           "Open analytics",
           { kind: "plugin-page", path: ANALYTICS_PAGE },

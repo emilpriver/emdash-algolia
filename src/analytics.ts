@@ -1,6 +1,13 @@
 import type { PluginContext, RouteContext } from "emdash";
 
-import type { AnalyticsInterval, AnalyticsRange, AnalyticsStatus, IndexStat, SearchDay } from "./analytics-types.js";
+import {
+  ANALYTICS_RANGES,
+  type AnalyticsInterval,
+  type AnalyticsRange,
+  type AnalyticsStatus,
+  type IndexStat,
+  type SearchDay,
+} from "./analytics-types.js";
 import { createAlgoliaClient, type FetchLike } from "./algolia.js";
 import { AlgoliaRequestError } from "./errors.js";
 import { normalizeIndexRows, readSettings, snapshotFromSettings, type IndexRow } from "./settings.js";
@@ -70,7 +77,7 @@ export function analyticsQuery(input: unknown): { rangeDays: AnalyticsRange; int
   const days = queryText(record.days);
   const interval = queryText(record.interval);
   return {
-    rangeDays: days === "30" ? 30 : days === "90" ? 90 : 8,
+    rangeDays: ANALYTICS_RANGES.find((range) => range === Number(days)) ?? 7,
     interval: interval === "week" || interval === "month" ? interval : "day",
   };
 }

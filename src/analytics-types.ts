@@ -1,4 +1,5 @@
-export type AnalyticsRange = 8 | 30 | 90;
+export const ANALYTICS_RANGES = [1, 2, 3, 4, 5, 6, 7] as const;
+export type AnalyticsRange = (typeof ANALYTICS_RANGES)[number];
 export type AnalyticsInterval = "day" | "week" | "month";
 
 export interface SearchDay {

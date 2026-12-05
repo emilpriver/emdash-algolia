@@ -36,12 +36,12 @@ describe("analytics", () => {
   it("asks for an analytics key and does not call Algolia when the key is missing", async () => {
     const env = harness();
     const status = await handleAnalytics(route(env.ctx, {}));
-    const window = searchWindow(8);
+    const window = searchWindow(7);
     expect(status).toEqual({
       configured: false,
       message: ANALYTICS_KEY_REQUIRED,
       region: null,
-      rangeDays: 8,
+      rangeDays: 7,
       interval: "day",
       startDate: window.startDate,
       endDate: window.endDate,
@@ -62,7 +62,7 @@ describe("analytics", () => {
       analytics: false,
     });
     expect(new Headers(queryCall?.init?.headers).get("x-algolia-api-key")).toBe(QUERY_KEY);
-    const window = searchWindow(8);
+    const window = searchWindow(7);
     expect(analyticsCall?.url).toBe(
       `https://analytics.de.algolia.com/2/searches/count?index=articles_prod&startDate=${window.startDate}&endDate=${window.endDate}`,
     );
@@ -71,7 +71,7 @@ describe("analytics", () => {
       configured: true,
       message: null,
       region: "de",
-      rangeDays: 8,
+      rangeDays: 7,
       interval: "day",
       startDate: window.startDate,
       endDate: window.endDate,
@@ -109,7 +109,7 @@ describe("analytics", () => {
     expect(env.calls.filter((call) => call.url.endsWith("/query"))).toHaveLength(1);
   });
 
-  it("requests a 30 day window and adds the days into weeks", async () => {
+  it("requests a 7 day window and adds the days into weeks", async () => {
     const env = harness({
       settings: {
         appId: APP_ID,
@@ -133,13 +133,13 @@ describe("analytics", () => {
         return Response.json({ nbHits: 38, exhaustive: { nbHits: true } });
       },
     });
-    const status = await handleAnalytics(route(env.ctx, { days: "30", interval: "week" }));
-    const window = searchWindow(30);
+    const status = await handleAnalytics(route(env.ctx, { days: "7", interval: "week" }));
+    const window = searchWindow(7);
     const analyticsCall = env.calls.find((call) => call.url.includes("analytics.us.algolia.com"));
     expect(analyticsCall?.url).toBe(
       `https://analytics.us.algolia.com/2/searches/count?index=posts&startDate=${window.startDate}&endDate=${window.endDate}`,
     );
-    expect(status.rangeDays).toBe(30);
+    expect(status.rangeDays).toBe(7);
     expect(status.interval).toBe("week");
     expect(status.indexes[0]?.days).toEqual([
       { date: "2026-11-30", count: 5 },
@@ -150,7 +150,7 @@ describe("analytics", () => {
   it("adds days into months and ignores an unknown range", async () => {
     const env = withAnalytics();
     const status = await handleAnalytics(route(env.ctx, { days: "365", interval: "month" }));
-    expect(status.rangeDays).toBe(8);
+    expect(status.rangeDays).toBe(7);
     expect(status.interval).toBe("month");
     expect(status.indexes[0]?.days).toEqual([{ date: "2026-12", count: 4 }]);
   });

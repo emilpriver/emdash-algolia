@@ -2,6 +2,7 @@ import { definePlugin, extractSearchableFields } from "emdash";
 import { a as configFromSettings, c as searchConfigFromSettings, d as isCollectionSlug, f as isObjectId, g as truncate, h as syncActionId, i as applySettings, l as snapshotFromSettings, m as redact, o as normalizeIndexRows, p as isRecord, r as runSearch, s as readSettings, t as createAlgoliaClient, u as indexActionId } from "./algolia-DCHR8ale.mjs";
 import { _ as SYNC_TIMEOUT_MS, a as PLUGIN_VERSION, c as SYNC_CONTINUE_A, d as SYNC_LOCK_KEY, g as SYNC_TASK, h as SYNC_STATE_KEY, i as PLUGIN_ID, l as SYNC_CONTINUE_B, m as SYNC_START_BUDGET_MS, n as ANALYTICS_PAGE, p as SYNC_PAGE, r as ENTRYPOINT, s as SYNC_BUDGET_MS, t as ADMIN_ENTRY, u as SYNC_HISTORY_KEY, v as TEXT_FIELD_TYPES } from "./constants-D4oL4LCn.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
+import { t as ANALYTICS_RANGES } from "./analytics-types-BFibF0Is.mjs";
 // node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.2.7_date-fns@4.4.0_react-do_6b0c2c2b5d21151d2a8f30b64c9c1452/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
 function header(text, opts) {
 	return {
@@ -883,7 +884,7 @@ function renderPage(snapshot, collections, hits) {
 			kind: "plugin-page",
 			path: SYNC_PAGE
 		}, { appearance: "primary" }) }),
-		blocks.section("Analytics shows the records in each index and the searches Algolia counted over the last 8 days.", { accessory: elements.link("Open analytics", {
+		blocks.section("Analytics shows the records in each index and the searches Algolia counted over the last 7 days.", { accessory: elements.link("Open analytics", {
 			kind: "plugin-page",
 			path: ANALYTICS_PAGE
 		}, { appearance: "primary" }) }),
@@ -1037,7 +1038,7 @@ function analyticsQuery(input) {
 	const days = queryText(record.days);
 	const interval = queryText(record.interval);
 	return {
-		rangeDays: days === "30" ? 30 : days === "90" ? 90 : 8,
+		rangeDays: ANALYTICS_RANGES.find((range) => range === Number(days)) ?? 7,
 		interval: interval === "week" || interval === "month" ? interval : "day"
 	};
 }

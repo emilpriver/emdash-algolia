@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, parseApiResponse } from "emdash/plugin-utils";
+import { t as ANALYTICS_RANGES } from "./analytics-types-BFibF0Is.mjs";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 // src/admin.tsx
 const STATUS_URL = "/_emdash/api/plugins/emdash-algolia/sync-status";
@@ -264,7 +265,7 @@ function AnalyticsPage() {
 	const [stats, setStats] = useState(null);
 	const [error, setError] = useState(null);
 	const [pending, setPending] = useState(false);
-	const [rangeDays, setRangeDays] = useState(8);
+	const [rangeDays, setRangeDays] = useState(7);
 	const [interval, setInterval] = useState("day");
 	const load = useCallback(async () => {
 		setPending(true);
@@ -312,25 +313,15 @@ function AnalyticsPage() {
 						display: "grid",
 						gap: "0.25rem"
 					},
-					children: ["Range", /* @__PURE__ */ jsxs("select", {
+					children: ["Range", /* @__PURE__ */ jsx("select", {
 						value: rangeDays,
 						disabled: pending,
 						onChange: (event) => setRangeDays(Number(event.target.value)),
 						style: selectStyle,
-						children: [
-							/* @__PURE__ */ jsx("option", {
-								value: 8,
-								children: "Last 8 days"
-							}),
-							/* @__PURE__ */ jsx("option", {
-								value: 30,
-								children: "Last 30 days"
-							}),
-							/* @__PURE__ */ jsx("option", {
-								value: 90,
-								children: "Last 90 days"
-							})
-						]
+						children: ANALYTICS_RANGES.map((days) => /* @__PURE__ */ jsx("option", {
+							value: days,
+							children: days === 1 ? "Last 1 day" : `Last ${days} days`
+						}, days))
 					})]
 				}), /* @__PURE__ */ jsxs("label", {
 					style: {

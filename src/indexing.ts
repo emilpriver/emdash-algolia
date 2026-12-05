@@ -2,7 +2,7 @@ import type { CollectionSchemaInfo, PluginContext, PluginHooks } from "emdash";
 
 import { createAlgoliaClient, type AlgoliaClient, type FetchLike } from "./algolia.js";
 import { REINDEX_PAGE_SIZE, REINDEX_STATE_KEY, SYNC_TIMEOUT_MS } from "./constants.js";
-import { buildRecord, entryFromContent, fieldsFor } from "./record.js";
+import { buildRecord, entryFromContent, fieldsFor, type AlgoliaRecord } from "./record.js";
 import {
   configFromSettings,
   normalizeIndexRows,
@@ -66,6 +66,30 @@ async function schemaFor(ctx: PluginContext, collection: string): Promise<Collec
   return ctx.schema.getCollection(collection);
 }
 
+async function entryRecord(
+  ctx: PluginContext,
+  collection: string,
+  content: {
+    id?: unknown;
+    slug?: unknown;
+    locale?: unknown;
+    updatedAt?: unknown;
+    data?: unknown;
+  },
+): Promise<AlgoliaRecord | null> {
+  const entry = entryFromContent(content);
+  if (!entry) {
+    ctx.log.warn("Algolia skipped an entry without a usable id", { collection });
+    return null;
+  }
+  return buildRecord(
+    entry,
+    collection,
+    await publicUrl(ctx, collection, entry.id),
+    fieldsFor(await schemaFor(ctx, collection)),
+  );
+}
+
 async function saveEntry(
   ctx: PluginContext,
   client: AlgoliaClient,
@@ -79,17 +103,8 @@ async function saveEntry(
     data?: unknown;
   },
 ): Promise<void> {
-  const entry = entryFromContent(content);
-  if (!entry) {
-    ctx.log.warn("Algolia skipped an entry without a usable id", { collection });
-    return;
-  }
-  const record = buildRecord(
-    entry,
-    collection,
-    await publicUrl(ctx, collection, entry.id),
-    fieldsFor(await schemaFor(ctx, collection)),
-  );
+  const record = await entryRecord(ctx, collection, content);
+  if (!record) return;
   await client.saveObject(indexName, record);
 }
 
@@ -183,22 +198,33 @@ function readState(value: unknown): ReindexState | null {
   };
 }
 
-export async function reindexStep(ctx: PluginContext): Promise<ReindexStepResult> {
-  const opened = await openClient(ctx);
-  if (!opened || !ctx.content) {
-    return { indexed: 0, failed: 0, done: true, collection: null };
-  }
-  const targets = opened.config.indexes.filter((row) => row.enabled);
-  if (targets.length === 0) {
-    await ctx.kv.delete(REINDEX_STATE_KEY);
-    return { indexed: 0, failed: 0, done: true, collection: null };
-  }
+export type PageProgress = { collection: string; cursor: string | null } | null;
 
-  const state = readState(await ctx.kv.get(REINDEX_STATE_KEY));
-  let index = state ? targets.findIndex((row) => row.collection === state.collection) : 0;
-  if (index < 0) index = 0;
+export type PageStep =
+  | { kind: "blocked"; clearState: boolean }
+  | { kind: "list-error"; collection: string }
+  | {
+      kind: "page";
+      indexed: number;
+      failed: number;
+      collection: string;
+      next: { collection: string; cursor: string | null } | null;
+      cursorMissing: boolean;
+    };
+
+export async function indexNextPage(ctx: PluginContext, progress: PageProgress): Promise<PageStep> {
+  const opened = await openClient(ctx);
+  if (!opened || !ctx.content) return { kind: "blocked", clearState: false };
+  const targets = opened.config.indexes.filter((row) => row.enabled);
+  if (targets.length === 0) return { kind: "blocked", clearState: true };
+
+  let index = 0;
+  if (progress?.collection) {
+    index = targets.findIndex((row) => row.collection === progress.collection);
+    if (index < 0) index = 0;
+  }
   const target = targets[index]!;
-  const cursor = state?.collection === target.collection ? state.cursor ?? undefined : undefined;
+  const cursor = progress?.collection === target.collection ? progress.cursor ?? undefined : undefined;
 
   let page;
   try {
@@ -212,16 +238,16 @@ export async function reindexStep(ctx: PluginContext): Promise<ReindexStepResult
       collection: target.collection,
       error: errorName(error),
     });
-    return { indexed: 0, failed: 0, done: true, collection: target.collection };
+    return { kind: "list-error", collection: target.collection };
   }
 
-  let indexed = 0;
+  const records: AlgoliaRecord[] = [];
   let failed = 0;
   for (const item of page.items) {
     if (item.status !== "published") continue;
     try {
-      await saveEntry(ctx, opened.client, target.indexName, target.collection, item);
-      indexed += 1;
+      const record = await entryRecord(ctx, target.collection, item);
+      if (record) records.push(record);
     } catch (error) {
       failed += 1;
       ctx.log.warn("Algolia reindex failed for an entry", {
@@ -231,25 +257,84 @@ export async function reindexStep(ctx: PluginContext): Promise<ReindexStepResult
     }
   }
 
+  let indexed = 0;
+  if (records.length > 0) {
+    try {
+      await opened.client.saveObjects(target.indexName, records);
+      indexed = records.length;
+    } catch (error) {
+      ctx.log.warn("Algolia reindex batch failed", {
+        collection: target.collection,
+        error: errorName(error),
+      });
+      for (const record of records) {
+        try {
+          await opened.client.saveObject(target.indexName, record);
+          indexed += 1;
+        } catch (itemError) {
+          failed += 1;
+          ctx.log.warn("Algolia reindex failed for an entry", {
+            collection: target.collection,
+            error: errorName(itemError),
+          });
+        }
+      }
+    }
+  }
+
   if (page.hasMore) {
     if (!page.cursor) {
       ctx.log.warn("Algolia reindex stopped because the next page had no cursor", {
         collection: target.collection,
       });
-      await ctx.kv.delete(REINDEX_STATE_KEY);
-      return { indexed, failed, done: true, collection: target.collection };
+      return {
+        kind: "page",
+        indexed,
+        failed,
+        collection: target.collection,
+        next: null,
+        cursorMissing: true,
+      };
     }
-    await ctx.kv.set(REINDEX_STATE_KEY, { collection: target.collection, cursor: page.cursor });
-    return { indexed, failed, done: false, collection: target.collection };
+    return {
+      kind: "page",
+      indexed,
+      failed,
+      collection: target.collection,
+      next: { collection: target.collection, cursor: page.cursor },
+      cursorMissing: false,
+    };
   }
 
   const next = targets[index + 1];
-  if (next) {
-    await ctx.kv.set(REINDEX_STATE_KEY, { collection: next.collection, cursor: null });
-    return { indexed, failed, done: false, collection: target.collection };
+  return {
+    kind: "page",
+    indexed,
+    failed,
+    collection: target.collection,
+    next: next ? { collection: next.collection, cursor: null } : null,
+    cursorMissing: false,
+  };
+}
+
+export async function reindexStep(ctx: PluginContext): Promise<ReindexStepResult> {
+  const state = readState(await ctx.kv.get(REINDEX_STATE_KEY));
+  const step = await indexNextPage(ctx, state);
+  if (step.kind === "blocked") {
+    if (step.clearState) await ctx.kv.delete(REINDEX_STATE_KEY);
+    return { indexed: 0, failed: 0, done: true, collection: null };
   }
-  await ctx.kv.delete(REINDEX_STATE_KEY);
-  return { indexed, failed, done: true, collection: target.collection };
+  if (step.kind === "list-error") {
+    return { indexed: 0, failed: 0, done: true, collection: step.collection };
+  }
+  if (step.next) await ctx.kv.set(REINDEX_STATE_KEY, step.next);
+  else await ctx.kv.delete(REINDEX_STATE_KEY);
+  return {
+    indexed: step.indexed,
+    failed: step.failed,
+    done: step.next === null,
+    collection: step.collection,
+  };
 }
 
 export function fetchFromContext(ctx: PluginContext): FetchLike | null {

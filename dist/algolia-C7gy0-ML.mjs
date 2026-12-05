@@ -173,7 +173,17 @@ const PLUGIN_ID = "emdash-algolia";
 const PLUGIN_VERSION = "0.1.0";
 const ENTRYPOINT = "emdash-algolia";
 const SETTINGS_PAGE = "/settings";
-const REINDEX_STATE_KEY = "state:reindex";
+const SYNC_PAGE = "/sync";
+const SYNC_STATE_KEY = "state:sync";
+const SYNC_HISTORY_KEY = "state:sync:history";
+const SYNC_LOCK_KEY = "state:sync:lock";
+const SYNC_TASK = "sync";
+const SYNC_CONTINUE_A = "sync-a";
+const SYNC_CONTINUE_B = "sync-b";
+const SYNC_BUDGET_MS = 12e3;
+const SYNC_START_BUDGET_MS = 3e3;
+const SYNC_LOCK_MS = 2e4;
+const ADMIN_ENTRY = "emdash-algolia/admin";
 const SYNC_TIMEOUT_MS = 15e3;
 const TEXT_FIELD_TYPES = /* @__PURE__ */ new Set([
 	"string",
@@ -193,9 +203,8 @@ const RETRIEVED = [
 ];
 function createAlgoliaClient(appId, apiKey, fetchImpl) {
 	if (!isAppId(appId)) throw new SearchInputError("Application ID must contain only letters and numbers.");
-	const request = async (indexName, objectID, init) => {
-		if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
-		const response = await fetchImpl(`https://${appId}.algolia.net${objectID ? `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}` : `/1/indexes/${encodeURIComponent(indexName)}/query`}`, {
+	const send = async (path, init) => {
+		const response = await fetchImpl(`https://${appId}.algolia.net${path}`, {
 			...init,
 			redirect: "manual",
 			headers: {
@@ -214,11 +223,27 @@ function createAlgoliaClient(appId, apiKey, fetchImpl) {
 		}
 		return response;
 	};
+	const request = async (indexName, objectID, init) => {
+		if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
+		const path = objectID ? `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}` : `/1/indexes/${encodeURIComponent(indexName)}/query`;
+		return send(path, init);
+	};
 	return {
 		async saveObject(indexName, record) {
 			await (await request(indexName, record.objectID, {
 				method: "PUT",
 				body: JSON.stringify(record)
+			})).arrayBuffer();
+		},
+		async saveObjects(indexName, records) {
+			if (records.length === 0) return;
+			if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
+			await (await send(`/1/indexes/${encodeURIComponent(indexName)}/batch`, {
+				method: "POST",
+				body: JSON.stringify({ requests: records.map((record) => ({
+					action: "updateObject",
+					body: record
+				})) })
 			})).arrayBuffer();
 		},
 		async deleteObject(indexName, objectID) {
@@ -290,4 +315,4 @@ async function runSearch(config, input, fetchImpl) {
 		nbPages: count(body.nbPages, hits.length > 0 ? 1 : 0)
 	};
 }
-export { indexActionId as _, PLUGIN_ID as a, syncActionId as b, SETTINGS_PAGE as c, applySettings as d, configFromSettings as f, snapshotFromSettings as g, searchConfigFromSettings as h, ENTRYPOINT as i, SYNC_TIMEOUT_MS as l, readSettings as m, normalizeSearchQuery as n, PLUGIN_VERSION as o, normalizeIndexRows as p, runSearch as r, REINDEX_STATE_KEY as s, createAlgoliaClient as t, TEXT_FIELD_TYPES as u, isObjectId as v, truncate as x, isRecord as y };
+export { syncActionId as A, normalizeIndexRows as C, indexActionId as D, snapshotFromSettings as E, isObjectId as O, configFromSettings as S, searchConfigFromSettings as T, SYNC_STATE_KEY as _, ENTRYPOINT as a, TEXT_FIELD_TYPES as b, SETTINGS_PAGE as c, SYNC_CONTINUE_B as d, SYNC_HISTORY_KEY as f, SYNC_START_BUDGET_MS as g, SYNC_PAGE as h, ADMIN_ENTRY as i, truncate as j, isRecord as k, SYNC_BUDGET_MS as l, SYNC_LOCK_MS as m, normalizeSearchQuery as n, PLUGIN_ID as o, SYNC_LOCK_KEY as p, runSearch as r, PLUGIN_VERSION as s, createAlgoliaClient as t, SYNC_CONTINUE_A as u, SYNC_TASK as v, readSettings as w, applySettings as x, SYNC_TIMEOUT_MS as y };

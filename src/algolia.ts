@@ -36,13 +36,7 @@ export function createAlgoliaClient(appId: string, apiKey: string, fetchImpl: Fe
     throw new SearchInputError("Application ID must contain only letters and numbers.");
   }
 
-  const request = async (indexName: string, objectID: string | null, init: RequestInit) => {
-    if (!isIndexName(indexName)) {
-      throw new SearchInputError("Algolia index name is invalid.");
-    }
-    const path = objectID
-      ? `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}`
-      : `/1/indexes/${encodeURIComponent(indexName)}/query`;
+  const send = async (path: string, init: RequestInit) => {
     const response = await fetchImpl(`https://${appId}.algolia.net${path}`, {
       ...init,
       redirect: "manual",
@@ -68,11 +62,34 @@ export function createAlgoliaClient(appId: string, apiKey: string, fetchImpl: Fe
     return response;
   };
 
+  const request = async (indexName: string, objectID: string | null, init: RequestInit) => {
+    if (!isIndexName(indexName)) {
+      throw new SearchInputError("Algolia index name is invalid.");
+    }
+    const path = objectID
+      ? `/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}`
+      : `/1/indexes/${encodeURIComponent(indexName)}/query`;
+    return send(path, init);
+  };
+
   return {
     async saveObject(indexName: string, record: AlgoliaRecord): Promise<void> {
       const response = await request(indexName, record.objectID, {
         method: "PUT",
         body: JSON.stringify(record),
+      });
+      await response.arrayBuffer();
+    },
+    async saveObjects(indexName: string, records: AlgoliaRecord[]): Promise<void> {
+      if (records.length === 0) return;
+      if (!isIndexName(indexName)) {
+        throw new SearchInputError("Algolia index name is invalid.");
+      }
+      const response = await send(`/1/indexes/${encodeURIComponent(indexName)}/batch`, {
+        method: "POST",
+        body: JSON.stringify({
+          requests: records.map((record) => ({ action: "updateObject", body: record })),
+        }),
       });
       await response.arrayBuffer();
     },

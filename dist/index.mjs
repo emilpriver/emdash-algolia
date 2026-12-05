@@ -1,7 +1,7 @@
 import { definePlugin, extractSearchableFields } from "emdash";
-import { _ as indexActionId, a as PLUGIN_ID, b as syncActionId, d as applySettings, f as configFromSettings, g as snapshotFromSettings, h as searchConfigFromSettings, i as ENTRYPOINT, l as SYNC_TIMEOUT_MS, m as readSettings, o as PLUGIN_VERSION, p as normalizeIndexRows, r as runSearch, s as REINDEX_STATE_KEY, t as createAlgoliaClient, u as TEXT_FIELD_TYPES, v as isObjectId, x as truncate, y as isRecord } from "./algolia-C2TmldMA.mjs";
+import { A as syncActionId, C as normalizeIndexRows, D as indexActionId, E as snapshotFromSettings, O as isObjectId, S as configFromSettings, T as searchConfigFromSettings, _ as SYNC_STATE_KEY, a as ENTRYPOINT, b as TEXT_FIELD_TYPES, d as SYNC_CONTINUE_B, f as SYNC_HISTORY_KEY, g as SYNC_START_BUDGET_MS, h as SYNC_PAGE, i as ADMIN_ENTRY, j as truncate, k as isRecord, l as SYNC_BUDGET_MS, o as PLUGIN_ID, p as SYNC_LOCK_KEY, r as runSearch, s as PLUGIN_VERSION, t as createAlgoliaClient, u as SYNC_CONTINUE_A, v as SYNC_TASK, w as readSettings, x as applySettings, y as SYNC_TIMEOUT_MS } from "./algolia-C7gy0-ML.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
-// node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.3.3_date-fns@4.4.0_react-do_c0ce1860902ccebee104b84b3a20c9f6/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
+// node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.2.7_date-fns@4.4.0_react-do_6b0c2c2b5d21151d2a8f30b64c9c1452/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
 function header(text, opts) {
 	return {
 		type: "header",
@@ -410,13 +410,17 @@ async function schemaFor(ctx, collection) {
 	if (!ctx.schema) return null;
 	return ctx.schema.getCollection(collection);
 }
-async function saveEntry(ctx, client, indexName, collection, content) {
+async function entryRecord(ctx, collection, content) {
 	const entry = entryFromContent(content);
 	if (!entry) {
 		ctx.log.warn("Algolia skipped an entry without a usable id", { collection });
-		return;
+		return null;
 	}
-	const record = buildRecord(entry, collection, await publicUrl(ctx, collection, entry.id), fieldsFor(await schemaFor(ctx, collection)));
+	return buildRecord(entry, collection, await publicUrl(ctx, collection, entry.id), fieldsFor(await schemaFor(ctx, collection)));
+}
+async function saveEntry(ctx, client, indexName, collection, content) {
+	const record = await entryRecord(ctx, collection, content);
+	if (!record) return;
 	await client.saveObject(indexName, record);
 }
 async function upsert(ctx, collection, content) {
@@ -493,36 +497,24 @@ function createHooks() {
 		}
 	};
 }
-function readState(value) {
-	if (!isRecord(value) || typeof value.collection !== "string") return null;
-	return {
-		collection: value.collection,
-		cursor: typeof value.cursor === "string" ? value.cursor : null
-	};
-}
-async function reindexStep(ctx) {
+async function indexNextPage(ctx, progress) {
 	const opened = await openClient(ctx);
 	if (!opened || !ctx.content) return {
-		indexed: 0,
-		failed: 0,
-		done: true,
-		collection: null
+		kind: "blocked",
+		clearState: false
 	};
 	const targets = opened.config.indexes.filter((row) => row.enabled);
-	if (targets.length === 0) {
-		await ctx.kv.delete(REINDEX_STATE_KEY);
-		return {
-			indexed: 0,
-			failed: 0,
-			done: true,
-			collection: null
-		};
+	if (targets.length === 0) return {
+		kind: "blocked",
+		clearState: true
+	};
+	let index = 0;
+	if (progress?.collection) {
+		index = targets.findIndex((row) => row.collection === progress.collection);
+		if (index < 0) index = 0;
 	}
-	const state = readState(await ctx.kv.get(REINDEX_STATE_KEY));
-	let index = state ? targets.findIndex((row) => row.collection === state.collection) : 0;
-	if (index < 0) index = 0;
 	const target = targets[index];
-	const cursor = state?.collection === target.collection ? state.cursor ?? void 0 : void 0;
+	const cursor = progress?.collection === target.collection ? progress.cursor ?? void 0 : void 0;
 	let page;
 	try {
 		page = await ctx.content.list(target.collection, {
@@ -536,19 +528,17 @@ async function reindexStep(ctx) {
 			error: errorName(error)
 		});
 		return {
-			indexed: 0,
-			failed: 0,
-			done: true,
+			kind: "list-error",
 			collection: target.collection
 		};
 	}
-	let indexed = 0;
+	const records = [];
 	let failed = 0;
 	for (const item of page.items) {
 		if (item.status !== "published") continue;
 		try {
-			await saveEntry(ctx, opened.client, target.indexName, target.collection, item);
-			indexed += 1;
+			const record = await entryRecord(ctx, target.collection, item);
+			if (record) records.push(record);
 		} catch (error) {
 			failed += 1;
 			ctx.log.warn("Algolia reindex failed for an entry", {
@@ -557,47 +547,61 @@ async function reindexStep(ctx) {
 			});
 		}
 	}
+	let indexed = 0;
+	if (records.length > 0) try {
+		await opened.client.saveObjects(target.indexName, records);
+		indexed = records.length;
+	} catch (error) {
+		ctx.log.warn("Algolia reindex batch failed", {
+			collection: target.collection,
+			error: errorName(error)
+		});
+		for (const record of records) try {
+			await opened.client.saveObject(target.indexName, record);
+			indexed += 1;
+		} catch (itemError) {
+			failed += 1;
+			ctx.log.warn("Algolia reindex failed for an entry", {
+				collection: target.collection,
+				error: errorName(itemError)
+			});
+		}
+	}
 	if (page.hasMore) {
 		if (!page.cursor) {
 			ctx.log.warn("Algolia reindex stopped because the next page had no cursor", { collection: target.collection });
-			await ctx.kv.delete(REINDEX_STATE_KEY);
 			return {
+				kind: "page",
 				indexed,
 				failed,
-				done: true,
-				collection: target.collection
+				collection: target.collection,
+				next: null,
+				cursorMissing: true
 			};
 		}
-		await ctx.kv.set(REINDEX_STATE_KEY, {
-			collection: target.collection,
-			cursor: page.cursor
-		});
 		return {
+			kind: "page",
 			indexed,
 			failed,
-			done: false,
-			collection: target.collection
+			collection: target.collection,
+			next: {
+				collection: target.collection,
+				cursor: page.cursor
+			},
+			cursorMissing: false
 		};
 	}
 	const next = targets[index + 1];
-	if (next) {
-		await ctx.kv.set(REINDEX_STATE_KEY, {
-			collection: next.collection,
-			cursor: null
-		});
-		return {
-			indexed,
-			failed,
-			done: false,
-			collection: target.collection
-		};
-	}
-	await ctx.kv.delete(REINDEX_STATE_KEY);
 	return {
+		kind: "page",
 		indexed,
 		failed,
-		done: true,
-		collection: target.collection
+		collection: target.collection,
+		next: next ? {
+			collection: next.collection,
+			cursor: null
+		} : null,
+		cursorMissing: false
 	};
 }
 function fetchFromContext(ctx) {
@@ -691,9 +695,10 @@ function renderPage(snapshot, collections, hits) {
 		}),
 		...clearActions.length > 0 ? [blocks.actions(clearActions)] : [],
 		blocks.divider(),
-		blocks.header("Reindex"),
-		blocks.context("Reindex sends one page of published entries per click and keeps its place. Click it again until the index is caught up."),
-		blocks.actions([elements.button("reindex", "Reindex published entries", { style: "primary" }), elements.button("reindex_reset", "Start reindex over", { style: "secondary" })]),
+		blocks.section("Sync sends published entries in the background. The Sync page lists every run, its status, and progress, including earlier runs.", { accessory: elements.link("Open sync", {
+			kind: "plugin-page",
+			path: SYNC_PAGE
+		}, { appearance: "primary" }) }),
 		blocks.divider(),
 		blocks.header("Test search")
 	] };
@@ -762,21 +767,6 @@ async function handleAdmin(ctx) {
 		await ctx.settings.delete("queryApiKey");
 		return toast(renderPage(await read(), collections), "Query API key cleared.", "success");
 	}
-	if (interaction.type === "block_action" && interaction.action_id === "reindex_reset") {
-		await ctx.kv.delete(REINDEX_STATE_KEY);
-		return toast(renderPage(await read(), collections), "Reindex will start from the first collection.", "info");
-	}
-	if (interaction.type === "block_action" && interaction.action_id === "reindex") {
-		const step = await reindexStep(ctx);
-		const page = renderPage(await read(), collections);
-		if (!step.collection && step.done) {
-			const snapshot = await read();
-			return toast(page, !snapshot.appId ? "Save an Application ID before reindexing." : !snapshot.writeKeySet ? "Save a write key before reindexing." : snapshot.indexes.some((row) => row.enabled) ? "Nothing to reindex." : "Turn on Sync for a collection and save before reindexing.", "error");
-		}
-		const name = step.collection ?? "entries";
-		const detail = step.failed > 0 ? ` ${step.failed} failed.` : "";
-		return toast(page, step.done ? `Indexed ${step.indexed} published entries in ${name}.${detail} Reindex is complete.` : `Indexed ${step.indexed} published entries in ${name}.${detail} Click Reindex to continue.`, step.failed > 0 ? "error" : "success");
-	}
 	if (interaction.type === "form_submit" && interaction.action_id === "test_search") {
 		const collection = interaction.values.test_collection;
 		const query = interaction.values.test_query;
@@ -799,6 +789,290 @@ async function handleAdmin(ctx) {
 	}
 	return renderPage(await read(), collections);
 }
+// src/sync-job.ts
+const CONTINUE_NAMES = /* @__PURE__ */ new Set([
+	SYNC_TASK,
+	SYNC_CONTINUE_A,
+	SYNC_CONTINUE_B
+]);
+function nowIso() {
+	return (/* @__PURE__ */ new Date()).toISOString();
+}
+function newId() {
+	return globalThis.crypto.randomUUID();
+}
+function storedFrom(value) {
+	if (!isRecord(value)) return null;
+	if (value.status !== "running" && value.status !== "done" && value.status !== "failed" && value.status !== "cancelled") return null;
+	if (typeof value.indexed !== "number" || typeof value.failed !== "number") return null;
+	if (!Number.isFinite(value.indexed) || !Number.isFinite(value.failed)) return null;
+	const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : nowIso();
+	return {
+		id: typeof value.id === "string" && value.id ? value.id : "legacy",
+		status: value.status,
+		collection: typeof value.collection === "string" ? value.collection : null,
+		cursor: typeof value.cursor === "string" ? value.cursor : null,
+		indexed: value.indexed,
+		failed: value.failed,
+		message: typeof value.message === "string" ? value.message : null,
+		startedAt: typeof value.startedAt === "string" ? value.startedAt : updatedAt,
+		updatedAt
+	};
+}
+function toRun(job) {
+	return {
+		id: job.id,
+		status: job.status,
+		collection: job.collection,
+		indexed: job.indexed,
+		failed: job.failed,
+		message: job.message,
+		startedAt: job.startedAt,
+		updatedAt: job.updatedAt
+	};
+}
+function runFrom(value) {
+	if (!isRecord(value)) return null;
+	if (value.status !== "running" && value.status !== "done" && value.status !== "failed" && value.status !== "cancelled") return null;
+	if (typeof value.id !== "string" || !value.id) return null;
+	if (typeof value.indexed !== "number" || typeof value.failed !== "number") return null;
+	if (!Number.isFinite(value.indexed) || !Number.isFinite(value.failed)) return null;
+	const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : nowIso();
+	return {
+		id: value.id,
+		status: value.status,
+		collection: typeof value.collection === "string" ? value.collection : null,
+		indexed: value.indexed,
+		failed: value.failed,
+		message: typeof value.message === "string" ? value.message : null,
+		startedAt: typeof value.startedAt === "string" ? value.startedAt : updatedAt,
+		updatedAt
+	};
+}
+function toStatus(job, runs, indexes) {
+	if (!job) return {
+		status: "idle",
+		id: null,
+		collection: null,
+		indexed: 0,
+		failed: 0,
+		message: null,
+		startedAt: null,
+		updatedAt: null,
+		runs,
+		indexes
+	};
+	return {
+		status: job.status,
+		id: job.id,
+		collection: job.collection,
+		indexed: job.indexed,
+		failed: job.failed,
+		message: job.message,
+		startedAt: job.startedAt,
+		updatedAt: job.updatedAt,
+		runs,
+		indexes
+	};
+}
+async function readJob(ctx) {
+	return storedFrom(await ctx.kv.get(SYNC_STATE_KEY));
+}
+async function readHistory(ctx) {
+	const value = await ctx.kv.get(SYNC_HISTORY_KEY);
+	if (!Array.isArray(value)) return [];
+	const runs = [];
+	for (const item of value) {
+		const run = runFrom(item);
+		if (run) runs.push(run);
+		if (runs.length >= 20) break;
+	}
+	return runs;
+}
+async function writeJob(ctx, job) {
+	await ctx.kv.set(SYNC_STATE_KEY, job);
+	const run = toRun(job);
+	const runs = [run, ...(await readHistory(ctx)).filter((item) => item.id !== run.id)].slice(0, 20);
+	await ctx.kv.set(SYNC_HISTORY_KEY, runs);
+}
+async function enabledIndexes(ctx) {
+	return normalizeIndexRows(await ctx.settings.get("indexes")).filter((row) => row.enabled).map((row) => ({
+		collection: row.collection,
+		indexName: row.indexName
+	}));
+}
+async function loadOverview(ctx) {
+	const job = await readJob(ctx);
+	const history = await readHistory(ctx);
+	return toStatus(job, job ? [toRun(job), ...history.filter((item) => item.id !== job.id)].slice(0, 20) : history, await enabledIndexes(ctx));
+}
+function freshJob(status, message) {
+	const at = nowIso();
+	return {
+		id: newId(),
+		status,
+		collection: null,
+		cursor: null,
+		indexed: 0,
+		failed: 0,
+		message,
+		startedAt: at,
+		updatedAt: at
+	};
+}
+async function refuseReason(ctx) {
+	const snapshot = snapshotFromSettings(await readSettings(ctx.settings));
+	if (!snapshot.appId) return "Save an Application ID before syncing.";
+	if (!snapshot.writeKeySet) return "Save a write key before syncing.";
+	if (!snapshot.indexes.some((row) => row.enabled)) return "Turn on Sync for a collection and save before syncing.";
+	return null;
+}
+async function claim(ctx) {
+	const current = await ctx.kv.getVersioned(SYNC_LOCK_KEY);
+	if (current && typeof current.value.at === "number" && Date.now() - current.value.at < 2e4) return false;
+	return (await ctx.kv.compareAndSet(SYNC_LOCK_KEY, current?.revision ?? null, { at: Date.now() })).applied;
+}
+async function release(ctx) {
+	await ctx.kv.delete(SYNC_LOCK_KEY);
+}
+async function disarm(ctx) {
+	if (!ctx.cron) return;
+	await ctx.cron.cancel(SYNC_TASK);
+	await ctx.cron.cancel(SYNC_CONTINUE_A);
+	await ctx.cron.cancel(SYNC_CONTINUE_B);
+}
+async function arm(ctx, fromTask) {
+	if (!ctx.cron) {
+		ctx.log.warn("Algolia sync could not schedule the next batch");
+		return false;
+	}
+	await ctx.cron.schedule(SYNC_TASK, { schedule: "* * * * *" });
+	const nextName = fromTask === "sync-a" ? SYNC_CONTINUE_B : SYNC_CONTINUE_A;
+	await ctx.cron.schedule(nextName, { schedule: new Date(Date.now() + 2e3).toISOString() });
+	return true;
+}
+function finishMessage(job, complete) {
+	const failed = job.failed > 0 ? ` ${job.failed} failed.` : "";
+	return complete ? `Indexed ${job.indexed} published entries.${failed} Sync is complete.` : `Syncing ${job.collection ?? "entries"}. Indexed ${job.indexed}.${failed}`;
+}
+async function runSyncBudget(ctx, budgetMs, fromTask) {
+	const existing = await readJob(ctx);
+	if (!existing || existing.status !== "running") {
+		await disarm(ctx);
+		return;
+	}
+	if (!await claim(ctx)) return;
+	let job = existing;
+	try {
+		const deadline = Date.now() + budgetMs;
+		let pages = 0;
+		while (Date.now() < deadline && pages < 25) {
+			const latest = await readJob(ctx);
+			if (!latest || latest.status !== "running") return;
+			job = latest;
+			pages += 1;
+			const step = await indexNextPage(ctx, job.collection ? {
+				collection: job.collection,
+				cursor: job.cursor
+			} : null);
+			if (step.kind === "blocked") {
+				job = {
+					...job,
+					status: "failed",
+					message: step.clearState ? "Turn on Sync for a collection and save before syncing." : "Save an Application ID and a write key before syncing.",
+					updatedAt: nowIso()
+				};
+				await writeJob(ctx, job);
+				await disarm(ctx);
+				return;
+			}
+			if (step.kind === "list-error") {
+				job = {
+					...job,
+					status: "failed",
+					message: "Sync stopped because entries could not be read.",
+					updatedAt: nowIso()
+				};
+				await writeJob(ctx, job);
+				await disarm(ctx);
+				return;
+			}
+			job = {
+				...job,
+				collection: step.next?.collection ?? step.collection,
+				cursor: step.next?.cursor ?? null,
+				indexed: job.indexed + step.indexed,
+				failed: job.failed + step.failed,
+				updatedAt: nowIso()
+			};
+			if (!step.next) {
+				job = {
+					...job,
+					status: step.cursorMissing ? "failed" : "done",
+					message: step.cursorMissing ? "Sync stopped because the next page had no cursor." : finishMessage(job, true)
+				};
+				await writeJob(ctx, job);
+				await disarm(ctx);
+				return;
+			}
+			job = {
+				...job,
+				status: "running",
+				message: finishMessage(job, false)
+			};
+			await writeJob(ctx, job);
+		}
+		if (!await arm(ctx, fromTask)) {
+			job = {
+				...job,
+				message: "Sync paused because background tasks are unavailable. Start sync again to continue.",
+				updatedAt: nowIso()
+			};
+			await writeJob(ctx, job);
+		}
+	} finally {
+		await release(ctx);
+	}
+}
+async function startSync(ctx) {
+	if ((await readJob(ctx))?.status === "running") {
+		await runSyncBudget(ctx, SYNC_START_BUDGET_MS, null);
+		return loadOverview(ctx);
+	}
+	const reason = await refuseReason(ctx);
+	if (reason) {
+		await writeJob(ctx, freshJob("failed", reason));
+		return loadOverview(ctx);
+	}
+	await writeJob(ctx, freshJob("running", "Sync is running."));
+	await runSyncBudget(ctx, SYNC_START_BUDGET_MS, null);
+	return loadOverview(ctx);
+}
+async function stopSync(ctx) {
+	const existing = await readJob(ctx);
+	await disarm(ctx);
+	if (!existing || existing.status !== "running") return loadOverview(ctx);
+	await writeJob(ctx, {
+		...existing,
+		status: "cancelled",
+		message: "Sync stopped.",
+		updatedAt: nowIso()
+	});
+	return loadOverview(ctx);
+}
+async function continueSync(name, ctx) {
+	if (!CONTINUE_NAMES.has(name)) return;
+	await runSyncBudget(ctx, SYNC_BUDGET_MS, name);
+}
+async function handleSyncStatus(ctx) {
+	return loadOverview(ctx);
+}
+async function handleSyncStart(ctx) {
+	return startSync(ctx);
+}
+async function handleSyncStop(ctx) {
+	return stopSync(ctx);
+}
 // src/index.ts
 function emdashAlgolia() {
 	return {
@@ -806,6 +1080,7 @@ function emdashAlgolia() {
 		version: PLUGIN_VERSION,
 		format: "native",
 		entrypoint: ENTRYPOINT,
+		adminEntry: ADMIN_ENTRY,
 		displayName: "Algolia",
 		description: "Sync published entries to Algolia and search them from server code."
 	};
@@ -822,13 +1097,33 @@ function createPlugin() {
 			"network:request:unrestricted"
 		],
 		allowedHosts: [],
-		hooks: createHooks(),
-		routes: { admin: { handler: handleAdmin } },
+		hooks: {
+			...createHooks(),
+			cron: {
+				timeout: SYNC_TIMEOUT_MS,
+				handler: async (event, ctx) => {
+					await continueSync(event.name, ctx);
+				}
+			}
+		},
+		routes: {
+			admin: { handler: handleAdmin },
+			"sync-status": { handler: handleSyncStatus },
+			"sync-start": { handler: handleSyncStart },
+			"sync-stop": { handler: handleSyncStop }
+		},
 		admin: {
+			entry: ADMIN_ENTRY,
 			pages: [{
 				path: "/settings",
-				label: "Algolia",
-				icon: "magnifying-glass"
+				label: "Settings",
+				icon: "magnifying-glass",
+				group: "Algolia"
+			}, {
+				path: SYNC_PAGE,
+				label: "Sync",
+				icon: "arrows-clockwise",
+				group: "Algolia"
 			}],
 			settingsSchema: {
 				appId: {

@@ -1,8 +1,9 @@
 import { definePlugin, type PluginDescriptor } from "emdash";
 
 import { handleAdmin } from "./admin.js";
-import { ENTRYPOINT, PLUGIN_ID, PLUGIN_VERSION } from "./constants.js";
+import { ADMIN_ENTRY, ENTRYPOINT, PLUGIN_ID, PLUGIN_VERSION, SYNC_PAGE, SYNC_TIMEOUT_MS } from "./constants.js";
 import { createHooks } from "./indexing.js";
+import { continueSync, handleSyncStart, handleSyncStatus, handleSyncStop } from "./sync-job.js";
 
 export function emdashAlgolia(): PluginDescriptor {
   return {
@@ -10,6 +11,7 @@ export function emdashAlgolia(): PluginDescriptor {
     version: PLUGIN_VERSION,
     format: "native",
     entrypoint: ENTRYPOINT,
+    adminEntry: ADMIN_ENTRY,
     displayName: "Algolia",
     description: "Sync published entries to Algolia and search them from server code.",
   };
@@ -23,14 +25,35 @@ export function createPlugin() {
     description: "Sync published entries to Algolia and search them from server code.",
     capabilities: ["content:read", "schema:read", "network:request:unrestricted"],
     allowedHosts: [],
-    hooks: createHooks(),
+    hooks: {
+      ...createHooks(),
+      cron: {
+        timeout: SYNC_TIMEOUT_MS,
+        handler: async (event, ctx) => {
+          await continueSync(event.name, ctx);
+        },
+      },
+    },
     routes: {
       admin: {
         handler: handleAdmin,
       },
+      "sync-status": {
+        handler: handleSyncStatus,
+      },
+      "sync-start": {
+        handler: handleSyncStart,
+      },
+      "sync-stop": {
+        handler: handleSyncStop,
+      },
     },
     admin: {
-      pages: [{ path: "/settings", label: "Algolia", icon: "magnifying-glass" }],
+      entry: ADMIN_ENTRY,
+      pages: [
+        { path: "/settings", label: "Settings", icon: "magnifying-glass", group: "Algolia" },
+        { path: SYNC_PAGE, label: "Sync", icon: "arrows-clockwise", group: "Algolia" },
+      ],
       settingsSchema: {
         appId: {
           type: "string",

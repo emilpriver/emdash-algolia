@@ -12,8 +12,14 @@ export const ENTRY_ID = "01HCONTENTID00000000000000";
 
 export function memoryStore(initial: Record<string, unknown> = {}) {
   const values = new Map(Object.entries(initial));
+  const revisions = new Map<string, string>();
   const sets: string[] = [];
   const reads: string[] = [];
+  const bump = (key: string) => {
+    const next = String((Number(revisions.get(key) ?? "0") || 0) + 1);
+    revisions.set(key, next);
+    return next;
+  };
   return {
     sets,
     reads,
@@ -22,13 +28,51 @@ export function memoryStore(initial: Record<string, unknown> = {}) {
       reads.push(key);
       return values.has(key) ? (values.get(key) as T) : null;
     },
+    async getVersioned<T>(key: string): Promise<{ value: T; revision: string } | null> {
+      if (!values.has(key)) return null;
+      return { value: values.get(key) as T, revision: revisions.get(key) ?? "0" };
+    },
+    async compareAndSet(key: string, expected: string | null, value: unknown) {
+      const exists = values.has(key);
+      const current = exists ? (revisions.get(key) ?? "0") : null;
+      if (expected === null) {
+        if (exists) return { applied: false as const };
+      } else if (current !== expected) {
+        return { applied: false as const };
+      }
+      values.set(key, value);
+      return { applied: true as const, revision: bump(key) };
+    },
     async set(key: string, value: unknown) {
       sets.push(key);
       values.set(key, value);
+      bump(key);
     },
     async delete(key: string) {
       values.delete(key);
+      revisions.delete(key);
       return true;
+    },
+  };
+}
+
+export function cronRecorder() {
+  const tasks = new Map<string, string>();
+  return {
+    tasks,
+    async schedule(name: string, opts: { schedule: string }) {
+      tasks.set(name, opts.schedule);
+    },
+    async cancel(name: string) {
+      tasks.delete(name);
+    },
+    async list() {
+      return [...tasks.entries()].map(([name, schedule]) => ({
+        name,
+        schedule,
+        nextRunAt: schedule,
+        lastRunAt: null,
+      }));
     },
   };
 }
@@ -93,6 +137,7 @@ export interface Harness {
   calls: Array<{ url: string; init?: RequestInit }>;
   warnings: string[];
   store: ReturnType<typeof memoryStore>;
+  cron: ReturnType<typeof cronRecorder>;
 }
 
 export function harness(options?: {
@@ -110,6 +155,7 @@ export function harness(options?: {
     },
   );
   const kv = memoryStore();
+  const cron = cronRecorder();
   const articles = collection("articles", "Articles");
   const ctx = {
     settings: store,
@@ -140,6 +186,7 @@ export function harness(options?: {
         return "https://example.com/articles/launch";
       },
     },
+    cron,
     schema: {
       async listCollections() {
         return [articles, collection("pages", "Pages")];
@@ -149,7 +196,7 @@ export function harness(options?: {
       },
     },
   } as unknown as PluginContext;
-  return { ctx, calls, warnings, store };
+  return { ctx, calls, warnings, store, cron };
 }
 
 export function route(ctx: PluginContext, input: unknown): RouteContext {

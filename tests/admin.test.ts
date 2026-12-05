@@ -20,7 +20,9 @@ describe("admin settings", () => {
     expect(serialized).not.toContain(WRITE_KEY);
     expect(serialized).not.toContain(QUERY_KEY);
     expect(serialized).toContain('"has_value":true');
-    expect(validateBlockResponse(response, { pluginPagePaths: ["/settings"] }).valid).toBe(true);
+    expect(validateBlockResponse(response, { pluginPagePaths: ["/settings", "/sync"] }).valid).toBe(true);
+    expect(JSON.stringify(response)).toContain("Open sync");
+    expect(JSON.stringify(response)).not.toContain("Reindex published entries");
   });
 
   it("keeps a saved key when the secret field is empty", async () => {
@@ -72,20 +74,14 @@ describe("admin settings", () => {
     expect(JSON.stringify(response)).not.toContain("new-write-key");
   });
 
-  it("tells you to turn on sync when the keys are saved but no collection is enabled", async () => {
-    const env = harness({
-      settings: {
-        appId: APP_ID,
-        writeApiKey: WRITE_KEY,
-        queryApiKey: QUERY_KEY,
-        indexes: [{ collection: "articles", indexName: "articles_prod", enabled: false }],
-      },
-    });
+  it("points settings at the sync page", async () => {
+    const env = harness();
     const response = (await pluginRoute()(
-      route(env.ctx, { type: "block_action", action_id: "reindex" }),
+      route(env.ctx, { type: "page_load", page: "/settings" }),
     )) as BlockResponse;
-    expect(response.toast?.message).toBe("Turn on Sync for a collection and save before reindexing.");
-    expect(env.calls).toEqual([]);
+    const serialized = JSON.stringify(response);
+    expect(serialized).toContain("\"path\":\"/sync\"");
+    expect(serialized).not.toContain("\"action_id\":\"reindex\"");
   });
 
   it("searches the mapped index with the stored query key", async () => {

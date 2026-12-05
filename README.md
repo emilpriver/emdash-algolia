@@ -1,10 +1,10 @@
 # emdash-algolia
 
-**Work in progress.** The admin screens and the sync behavior can still change. A dedicated sync page is not built yet. Use it on a site you can reindex.
+**Work in progress.** The admin screens and the sync behavior can still change. Use it on a site you can reindex.
 
 Index published EmDash entries in Algolia, and search those indexes from server code. Requires EmDash 1.5 or newer.
 
-This is a native plugin. It runs in the site process because `emdash-algolia/search` has to read the admin API key from the database. Install it only if you trust this package. The capability list below gates `ctx` APIs. It is not a sandbox.
+This is a native plugin. It runs in the site process because `emdash-algolia/search` has to read the query API key from the database. Install it only if you trust this package. The capability list below gates `ctx` APIs. It is not a sandbox.
 
 ## Install
 
@@ -30,7 +30,7 @@ export default defineConfig({
 
 Set `EMDASH_ENCRYPTION_KEY` before saving the API keys. EmDash encrypts the write and query keys with it. A database backup cannot decrypt them without that key.
 
-Open **Algolia** in the admin. Save the Application ID, Write API key, and Query API key. Leaving a key field blank keeps the saved key. Use **Clear write API key** or **Clear query API key** to delete one. For each collection, turn on sync and set the Algolia index name. Collections you leave off are not indexed.
+Open **Algolia** in the admin, then **Settings**. Save the Application ID, Write API key, and Query API key. Leaving a key field blank keeps the saved key. Use **Clear write API key** or **Clear query API key** to delete one. For each collection, turn on sync and set the Algolia index name. Collections you leave off are not indexed.
 
 Indexing uses the write key to add and remove records. Search uses the query key on the server. Neither key is returned to the browser. Do not save the Admin API key.
 
@@ -55,13 +55,13 @@ Importing this module from the browser throws.
 
 Only a published entry is indexed. Publish writes it. A later save writes it again only when that save is the live entry. A draft, a scheduled entry, and any other status are skipped. Saving unpublished edits of an already published article does not change its Algolia record: EmDash keeps the status as published and sends the draft text on the save hook, and this plugin ignores that payload.
 
-Scheduling uses EmDash's own scheduler. The post stays out of Algolia until that scheduler publishes it, which then runs the normal publish hook. On Node or Bun, EmDash checks about once a minute. On Cloudflare, the site needs a Cron Trigger of `* * * * *`. Cancelling a schedule leaves an unpublished post out of the index. A published post with a future edit stays indexed as the live version until that edit publishes.
+Scheduling uses EmDash's own scheduler. The post stays out of Algolia until that scheduler publishes it, which then runs the normal publish hook. On Node or Bun, EmDash checks about once a minute. On Cloudflare, the site needs a Cron Trigger of `* * * * *`. The same trigger is what lets a large sync keep running after you leave the page. Cancelling a schedule leaves an unpublished post out of the index. A published post with a future edit stays indexed as the live version until that edit publishes.
 
 Unpublish and delete remove the record. Restored entries stay out until they are published again. Reindex reads the published rows, so it repairs an index that picked up draft text before this rule.
 
 The record id is the entry id. Fields are title, slug, public URL, locale, updatedAt, collection, and a short plain-text excerpt. A missing configuration or an Algolia error is logged and does not fail the save.
 
-**Reindex published entries** walks enabled collections one page at a time. Click it again until the toast says the reindex is complete.
+**Sync** walks enabled collections in the background. It upserts published entries by id and does not clear the Algolia index first. Open **Sync**, choose **Start sync**, and leave the page. The page lists each run and the indexes it covers, and it polls every few seconds while a sync is running. A running sync shows an indeterminate progress bar, because the entry list has no total. A finished sync fills the bar. Stopped and failed runs show their counts. The latest 20 runs stay on the page. **Stop sync** cancels the rest. On Node or Bun the next batch is queued within a couple of seconds. On Cloudflare it continues on the minute cron. A sync does not remove Algolia records for entries that were deleted while the plugin was off.
 
 ## Access
 

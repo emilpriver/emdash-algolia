@@ -2,14 +2,14 @@ import { blocks, elements, type BlockResponse } from "@emdash-cms/blocks/server"
 import type { RouteContext } from "emdash";
 
 import { runSearch, type SearchHit } from "./algolia.js";
-import { REINDEX_STATE_KEY, SETTINGS_PAGE } from "./constants.js";
+import { SETTINGS_PAGE, SYNC_PAGE } from "./constants.js";
 import {
   AlgoliaNotConfiguredError,
   AlgoliaRequestError,
   CollectionNotIndexedError,
   SearchInputError,
 } from "./errors.js";
-import { fetchFromContext, reindexStep } from "./indexing.js";
+import { fetchFromContext } from "./indexing.js";
 import {
   applySettings,
   searchConfigFromSettings,
@@ -136,14 +136,12 @@ function renderPage(
       }),
       ...(clearActions.length > 0 ? [blocks.actions(clearActions)] : []),
       blocks.divider(),
-      blocks.header("Reindex"),
-      blocks.context(
-        "Reindex sends one page of published entries per click and keeps its place. Click it again until the index is caught up.",
+      blocks.section(
+        "Sync sends published entries in the background. The Sync page lists every run, its status, and progress, including earlier runs.",
+        {
+          accessory: elements.link("Open sync", { kind: "plugin-page", path: SYNC_PAGE }, { appearance: "primary" }),
+        },
       ),
-      blocks.actions([
-        elements.button("reindex", "Reindex published entries", { style: "primary" }),
-        elements.button("reindex_reset", "Start reindex over", { style: "secondary" }),
-      ]),
       blocks.divider(),
       blocks.header("Test search"),
     ],
@@ -232,33 +230,6 @@ export async function handleAdmin(ctx: RouteContext): Promise<BlockResponse> {
   if (interaction.type === "block_action" && interaction.action_id === "clear_query_api_key") {
     await ctx.settings.delete("queryApiKey");
     return toast(renderPage(await read(), collections), "Query API key cleared.", "success");
-  }
-
-  if (interaction.type === "block_action" && interaction.action_id === "reindex_reset") {
-    await ctx.kv.delete(REINDEX_STATE_KEY);
-    return toast(renderPage(await read(), collections), "Reindex will start from the first collection.", "info");
-  }
-
-  if (interaction.type === "block_action" && interaction.action_id === "reindex") {
-    const step = await reindexStep(ctx);
-    const page = renderPage(await read(), collections);
-    if (!step.collection && step.done) {
-      const snapshot = await read();
-      const message = !snapshot.appId
-        ? "Save an Application ID before reindexing."
-        : !snapshot.writeKeySet
-          ? "Save a write key before reindexing."
-          : snapshot.indexes.some((row) => row.enabled)
-            ? "Nothing to reindex."
-            : "Turn on Sync for a collection and save before reindexing.";
-      return toast(page, message, "error");
-    }
-    const name = step.collection ?? "entries";
-    const detail = step.failed > 0 ? ` ${step.failed} failed.` : "";
-    const message = step.done
-      ? `Indexed ${step.indexed} published entries in ${name}.${detail} Reindex is complete.`
-      : `Indexed ${step.indexed} published entries in ${name}.${detail} Click Reindex to continue.`;
-    return toast(page, message, step.failed > 0 ? "error" : "success");
   }
 
   if (interaction.type === "form_submit" && interaction.action_id === "test_search") {

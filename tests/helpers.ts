@@ -199,6 +199,6 @@ export function harness(options?: {
   return { ctx, calls, warnings, store, cron };
 }
 
-export function route(ctx: PluginContext, input: unknown): RouteContext {
-  return { ...ctx, input } as RouteContext;
+export function route(ctx: PluginContext, input: unknown, url = "https://plugin.test/"): RouteContext {
+  return { ...ctx, input, request: new Request(url) } as RouteContext;
 }

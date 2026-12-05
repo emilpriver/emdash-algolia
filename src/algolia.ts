@@ -14,7 +14,7 @@ import {
   MAX_QUERY_LENGTH,
 } from "./constants.js";
 import type { SearchHit, SearchQuery, SearchResult } from "./search-types.js";
-import { isAppId, isIndexName, isRecord, redact } from "./values.js";
+import { isAppId, isIndexName, isObjectId, isRecord, redact } from "./values.js";
 
 export type { SearchHit, SearchQuery, SearchResult };
 
@@ -97,6 +97,45 @@ export function createAlgoliaClient(appId: string, apiKey: string, fetchImpl: Fe
     async deleteObject(indexName: string, objectID: string): Promise<void> {
       const response = await request(indexName, objectID, { method: "DELETE" });
       await response.arrayBuffer();
+    },
+    async hasObject(indexName: string, objectID: string): Promise<boolean> {
+      if (!isIndexName(indexName)) {
+        throw new SearchInputError("Algolia index name is invalid.");
+      }
+      if (!isObjectId(objectID)) {
+        throw new SearchInputError("Algolia object id is invalid.");
+      }
+      const response = await fetchImpl(
+        `${searchOrigin}/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}`,
+        {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            accept: "application/json",
+            "x-algolia-application-id": appId,
+            "x-algolia-api-key": apiKey,
+          },
+        },
+      );
+      if (response.status === 404) {
+        await response.body?.cancel().catch(() => undefined);
+        return false;
+      }
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new AlgoliaRequestError(response.status, `Algolia responded with HTTP ${response.status}.`);
+      }
+      if (!response.ok) {
+        const body = redact(await response.text(), apiKey).slice(0, 180);
+        throw new AlgoliaRequestError(
+          response.status,
+          body
+            ? `Algolia responded with HTTP ${response.status}: ${body}`
+            : `Algolia responded with HTTP ${response.status}.`,
+        );
+      }
+      await response.body?.cancel().catch(() => undefined);
+      return true;
     },
     async search(indexName: string, body: Record<string, unknown>): Promise<unknown> {
       if (!isIndexName(indexName)) {

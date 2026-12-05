@@ -12,6 +12,7 @@ import {
   SYNC_TIMEOUT_MS,
 } from "./constants.js";
 import { createHooks } from "./indexing.js";
+import { handlePresence } from "./presence.js";
 import { continueSync, handleSyncStart, handleSyncStatus, handleSyncStop } from "./sync-job.js";
 
 export function emdashAlgolia(): PluginDescriptor {
@@ -58,6 +59,10 @@ export function createPlugin() {
       },
       analytics: {
         handler: handleAnalytics,
+      },
+      presence: {
+        permission: "content:read",
+        handler: handlePresence,
       },
     },
     admin: {

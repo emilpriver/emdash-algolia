@@ -59,7 +59,7 @@ Scheduling uses EmDash's own scheduler. The post stays out of Algolia until that
 
 Unpublish and delete remove the record. Restored entries stay out until they are published again. Reindex reads the published rows, so it repairs an index that picked up draft text before this rule.
 
-The record id is the entry id. Fields are title, slug, public URL, locale, updatedAt, collection, and a short plain-text excerpt. A missing configuration or an Algolia error is logged and does not fail the save.
+The record id is the entry id. The content editor sidebar looks that id up and says whether the entry is in its index. The lookup uses the query key, stays on the server, and does not count as a search. Fields are title, slug, public URL, locale, updatedAt, collection, and a short plain-text excerpt. A missing configuration or an Algolia error is logged and does not fail the save.
 
 **Analytics** is its own admin page. It needs an Analytics API key with the analytics permission, saved in Settings, plus the region from Algolia's Infrastructure page (`us` or `de`). Without that key the page says an Analytics API key is required. With the key, each enabled index shows its record count, its searches over the last 8 days, and a daily bar for each of those days. Record counts use the query key and are not added to the search total. Collections that share an index name are shown once.
 

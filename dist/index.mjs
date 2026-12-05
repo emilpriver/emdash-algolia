@@ -1,5 +1,5 @@
 import { definePlugin, extractSearchableFields } from "emdash";
-import { A as isRecord, C as configFromSettings, D as snapshotFromSettings, E as searchConfigFromSettings, M as syncActionId, N as truncate, O as indexActionId, S as applySettings, T as readSettings, _ as SYNC_START_BUDGET_MS, a as ANALYTICS_PAGE, b as SYNC_TIMEOUT_MS, c as PLUGIN_VERSION, d as SYNC_CONTINUE_A, f as SYNC_CONTINUE_B, g as SYNC_PAGE, i as ADMIN_ENTRY, j as redact, k as isObjectId, m as SYNC_LOCK_KEY, o as ENTRYPOINT, p as SYNC_HISTORY_KEY, r as runSearch, s as PLUGIN_ID, t as createAlgoliaClient, u as SYNC_BUDGET_MS, v as SYNC_STATE_KEY, w as normalizeIndexRows, x as TEXT_FIELD_TYPES, y as SYNC_TASK } from "./algolia-BHh5b7bP.mjs";
+import { A as isObjectId, C as configFromSettings, D as snapshotFromSettings, E as searchConfigFromSettings, M as redact, N as syncActionId, O as indexActionId, P as truncate, S as applySettings, T as readSettings, _ as SYNC_START_BUDGET_MS, a as ANALYTICS_PAGE, b as SYNC_TIMEOUT_MS, c as PLUGIN_VERSION, d as SYNC_CONTINUE_A, f as SYNC_CONTINUE_B, g as SYNC_PAGE, i as ADMIN_ENTRY, j as isRecord, k as isCollectionSlug, m as SYNC_LOCK_KEY, o as ENTRYPOINT, p as SYNC_HISTORY_KEY, r as runSearch, s as PLUGIN_ID, t as createAlgoliaClient, u as SYNC_BUDGET_MS, v as SYNC_STATE_KEY, w as normalizeIndexRows, x as TEXT_FIELD_TYPES, y as SYNC_TASK } from "./algolia-DFFx8E3R.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.2.7_date-fns@4.4.0_react-do_6b0c2c2b5d21151d2a8f30b64c9c1452/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
 function header(text, opts) {
@@ -819,7 +819,7 @@ async function handleAdmin(ctx) {
 }
 // src/analytics.ts
 const ANALYTICS_KEY_REQUIRED = "An Analytics API key is required to see stats. Save one in Settings.";
-function fetchFrom(ctx) {
+function fetchFrom$1(ctx) {
 	if (!ctx.http) return null;
 	return (url, init) => ctx.http.fetch(url, init);
 }
@@ -965,7 +965,7 @@ async function handleAnalytics(ctx) {
 		region,
 		indexes: []
 	};
-	const fetchImpl = fetchFrom(ctx);
+	const fetchImpl = fetchFrom$1(ctx);
 	if (!fetchImpl) return {
 		configured: true,
 		message: "Stats could not be loaded.",
@@ -979,6 +979,41 @@ async function handleAnalytics(ctx) {
 		region,
 		indexes: await Promise.all(indexes.map((index) => loadIndex(snapshot.appId, analyticsKey, queryKey, region, index, fetchImpl)))
 	};
+}
+// src/presence.ts
+function fetchFrom(ctx) {
+	if (!ctx.http) return null;
+	return (url, init) => ctx.http.fetch(url, init);
+}
+function idle(message, indexName = null) {
+	return {
+		present: null,
+		indexName,
+		message
+	};
+}
+async function handlePresence(ctx) {
+	const url = new URL(ctx.request.url);
+	const collection = url.searchParams.get("collection") ?? "";
+	const id = url.searchParams.get("id") ?? "";
+	if (!isCollectionSlug(collection) || !isObjectId(id)) return idle("This entry cannot be looked up.");
+	const stored = await readSettings(ctx.settings);
+	const snapshot = snapshotFromSettings(stored);
+	const indexName = snapshot.indexes.find((row) => row.collection === collection && row.enabled)?.indexName ?? null;
+	if (!indexName) return idle("This collection is not synced to Algolia.");
+	const queryKey = stored.queryApiKey;
+	if (!snapshot.appId || typeof queryKey !== "string" || queryKey.length === 0) return idle("Save an Application ID and a query key before checking Algolia.");
+	const fetchImpl = fetchFrom(ctx);
+	if (!fetchImpl) return idle("Algolia could not be checked.", indexName);
+	try {
+		return {
+			present: await createAlgoliaClient(snapshot.appId, queryKey, fetchImpl).hasObject(indexName, id),
+			indexName,
+			message: null
+		};
+	} catch (error) {
+		return idle(error instanceof AlgoliaRequestError ? error.message : "Algolia could not be checked.", indexName);
+	}
 }
 // src/sync-job.ts
 const CONTINUE_NAMES = /* @__PURE__ */ new Set([
@@ -1302,7 +1337,11 @@ function createPlugin() {
 			"sync-status": { handler: handleSyncStatus },
 			"sync-start": { handler: handleSyncStart },
 			"sync-stop": { handler: handleSyncStop },
-			analytics: { handler: handleAnalytics }
+			analytics: { handler: handleAnalytics },
+			presence: {
+				permission: "content:read",
+				handler: handlePresence
+			}
 		},
 		admin: {
 			entry: ADMIN_ENTRY,

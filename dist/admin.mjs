@@ -6,6 +6,7 @@ const STATUS_URL = "/_emdash/api/plugins/emdash-algolia/sync-status";
 const START_URL = "/_emdash/api/plugins/emdash-algolia/sync-start";
 const STOP_URL = "/_emdash/api/plugins/emdash-algolia/sync-stop";
 const ANALYTICS_URL = "/_emdash/api/plugins/emdash-algolia/analytics";
+const PRESENCE_URL = "/_emdash/api/plugins/emdash-algolia/presence";
 const STATUS_LABEL = {
 	running: "Syncing",
 	done: "Complete",
@@ -335,8 +336,62 @@ function AnalyticsPage() {
 		]
 	});
 }
+function presenceCopy(status, entryStatus) {
+	if (status.message) return status.message;
+	if (!status.indexName || status.present === null) return "Algolia could not be checked.";
+	if (status.present) return `In the ${status.indexName} index.`;
+	if (entryStatus && entryStatus !== "published") return `Not in the ${status.indexName} index. Only a published entry is added.`;
+	return `Not in the ${status.indexName} index.`;
+}
+function AlgoliaPresencePanel({ collection, entry }) {
+	const [status, setStatus] = useState(null);
+	const [error, setError] = useState(null);
+	const [pending, setPending] = useState(false);
+	const load = useCallback(async () => {
+		setPending(true);
+		try {
+			const response = await apiFetch(`${PRESENCE_URL}?collection=${encodeURIComponent(collection)}&id=${encodeURIComponent(entry.id)}`);
+			setStatus(await parseApiResponse(response, "Could not check Algolia."));
+			setError(null);
+		} catch (cause) {
+			setStatus(null);
+			setError(cause instanceof Error ? cause.message : "Could not check Algolia.");
+		} finally {
+			setPending(false);
+		}
+	}, [collection, entry.id]);
+	useEffect(() => {
+		load();
+	}, [
+		load,
+		entry.status,
+		entry.updatedAt
+	]);
+	return /* @__PURE__ */ jsxs("div", {
+		style: {
+			display: "grid",
+			gap: "0.5rem"
+		},
+		children: [/* @__PURE__ */ jsx("p", {
+			role: "status",
+			style: { margin: 0 },
+			children: error ? error : status ? presenceCopy(status, entry.status) : "Checking Algolia…"
+		}), /* @__PURE__ */ jsx("button", {
+			type: "button",
+			disabled: pending,
+			onClick: () => void load(),
+			style: actionButtonStyle("stop", pending),
+			children: pending ? "Checking…" : "Check again"
+		})]
+	});
+}
 const pages = {
 	"/sync": SyncPage,
 	"/analytics": AnalyticsPage
 };
-export { AnalyticsPage, SyncPage, pages };
+const contentEditorPanels = [{
+	id: "presence",
+	title: "Algolia",
+	component: AlgoliaPresencePanel
+}];
+export { AlgoliaPresencePanel, AnalyticsPage, SyncPage, contentEditorPanels, pages };

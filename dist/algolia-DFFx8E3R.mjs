@@ -261,6 +261,33 @@ function createAlgoliaClient(appId, apiKey, fetchImpl) {
 		async deleteObject(indexName, objectID) {
 			await (await request(indexName, objectID, { method: "DELETE" })).arrayBuffer();
 		},
+		async hasObject(indexName, objectID) {
+			if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
+			if (!isObjectId(objectID)) throw new SearchInputError("Algolia object id is invalid.");
+			const response = await fetchImpl(`${searchOrigin}/1/indexes/${encodeURIComponent(indexName)}/${encodeURIComponent(objectID)}`, {
+				method: "GET",
+				redirect: "manual",
+				headers: {
+					accept: "application/json",
+					"x-algolia-application-id": appId,
+					"x-algolia-api-key": apiKey
+				}
+			});
+			if (response.status === 404) {
+				await response.body?.cancel().catch(() => void 0);
+				return false;
+			}
+			if (response.status >= 300 && response.status < 400) {
+				await response.body?.cancel().catch(() => void 0);
+				throw new AlgoliaRequestError(response.status, `Algolia responded with HTTP ${response.status}.`);
+			}
+			if (!response.ok) {
+				const body = redact(await response.text(), apiKey).slice(0, 180);
+				throw new AlgoliaRequestError(response.status, body ? `Algolia responded with HTTP ${response.status}: ${body}` : `Algolia responded with HTTP ${response.status}.`);
+			}
+			await response.body?.cancel().catch(() => void 0);
+			return true;
+		},
 		async search(indexName, body) {
 			if (!isIndexName(indexName)) throw new SearchInputError("Algolia index name is invalid.");
 			return (await send(searchOrigin, `/1/indexes/${encodeURIComponent(indexName)}/query`, {
@@ -328,4 +355,4 @@ async function runSearch(config, input, fetchImpl) {
 		nbPages: count(body.nbPages, hits.length > 0 ? 1 : 0)
 	};
 }
-export { isRecord as A, configFromSettings as C, snapshotFromSettings as D, searchConfigFromSettings as E, syncActionId as M, truncate as N, indexActionId as O, applySettings as S, readSettings as T, SYNC_START_BUDGET_MS as _, ANALYTICS_PAGE as a, SYNC_TIMEOUT_MS as b, PLUGIN_VERSION as c, SYNC_CONTINUE_A as d, SYNC_CONTINUE_B as f, SYNC_PAGE as g, SYNC_LOCK_MS as h, ADMIN_ENTRY as i, redact as j, isObjectId as k, SETTINGS_PAGE as l, SYNC_LOCK_KEY as m, normalizeSearchQuery as n, ENTRYPOINT as o, SYNC_HISTORY_KEY as p, runSearch as r, PLUGIN_ID as s, createAlgoliaClient as t, SYNC_BUDGET_MS as u, SYNC_STATE_KEY as v, normalizeIndexRows as w, TEXT_FIELD_TYPES as x, SYNC_TASK as y };
+export { isObjectId as A, configFromSettings as C, snapshotFromSettings as D, searchConfigFromSettings as E, redact as M, syncActionId as N, indexActionId as O, truncate as P, applySettings as S, readSettings as T, SYNC_START_BUDGET_MS as _, ANALYTICS_PAGE as a, SYNC_TIMEOUT_MS as b, PLUGIN_VERSION as c, SYNC_CONTINUE_A as d, SYNC_CONTINUE_B as f, SYNC_PAGE as g, SYNC_LOCK_MS as h, ADMIN_ENTRY as i, isRecord as j, isCollectionSlug as k, SETTINGS_PAGE as l, SYNC_LOCK_KEY as m, normalizeSearchQuery as n, ENTRYPOINT as o, SYNC_HISTORY_KEY as p, runSearch as r, PLUGIN_ID as s, createAlgoliaClient as t, SYNC_BUDGET_MS as u, SYNC_STATE_KEY as v, normalizeIndexRows as w, TEXT_FIELD_TYPES as x, SYNC_TASK as y };

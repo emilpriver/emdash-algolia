@@ -13,6 +13,7 @@ import {
 } from "./constants.js";
 import { createHooks } from "./indexing.js";
 import { handlePresence } from "./presence.js";
+import { handleReconcile } from "./reconcile.js";
 import { continueSync, handleSyncStart, handleSyncStatus, handleSyncStop } from "./sync-job.js";
 
 export function emdashAlgolia(): PluginDescriptor {
@@ -63,6 +64,10 @@ export function createPlugin() {
       presence: {
         permission: "content:read",
         handler: handlePresence,
+      },
+      reconcile: {
+        permission: "plugins:manage",
+        handler: handleReconcile,
       },
     },
     admin: {

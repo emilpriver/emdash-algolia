@@ -137,9 +137,9 @@ export function SyncPage() {
     <section style={{ display: "grid", gap: "1rem", maxWidth: "40rem" }}>
       <h1 style={{ fontSize: "1.5rem", fontWeight: 600 }}>Sync to Algolia</h1>
       <p>
-        Published entries in enabled collections are sent in the background. Drafts, scheduled posts, and
-        unpublished edits stay out. This page keeps earlier syncs and checks progress every few seconds while one
-        is running.
+        Published entries in enabled collections are sent in the background. When the worker has a queue, this
+        page only lists ids and the queue writes Algolia. Drafts, scheduled posts, and unpublished edits stay out.
+        This page keeps earlier syncs and checks progress every few seconds while one is running.
       </p>
       {error ? <p role="alert">{error}</p> : null}
       <div role="status" aria-live="polite" style={{ display: "grid", gap: "0.5rem" }}>

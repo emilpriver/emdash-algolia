@@ -149,7 +149,7 @@ function SyncPage() {
 				},
 				children: "Sync to Algolia"
 			}),
-			/* @__PURE__ */ jsx("p", { children: "Published entries in enabled collections are sent in the background. Drafts, scheduled posts, and unpublished edits stay out. This page keeps earlier syncs and checks progress every few seconds while one is running." }),
+			/* @__PURE__ */ jsx("p", { children: "Published entries in enabled collections are sent in the background. When the worker has a queue, this page only lists ids and the queue writes Algolia. Drafts, scheduled posts, and unpublished edits stay out. This page keeps earlier syncs and checks progress every few seconds while one is running." }),
 			error ? /* @__PURE__ */ jsx("p", {
 				role: "alert",
 				children: error

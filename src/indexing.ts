@@ -2,6 +2,8 @@ import type { CollectionSchemaInfo, PluginContext, PluginHooks } from "emdash";
 
 import { createAlgoliaClient, type AlgoliaClient, type FetchLike } from "./algolia.js";
 import { REINDEX_PAGE_SIZE, REINDEX_STATE_KEY, SYNC_TIMEOUT_MS } from "./constants.js";
+import { AlgoliaRequestError } from "./errors.js";
+import { readIndexQueue, sendIndexMessage } from "./queue.js";
 import { buildRecord, entryFromContent, fieldsFor, type AlgoliaRecord } from "./record.js";
 import {
   configFromSettings,
@@ -9,7 +11,7 @@ import {
   readSettings,
   type AlgoliaConfig,
 } from "./settings.js";
-import { isRecord } from "./values.js";
+import { isObjectId, isRecord } from "./values.js";
 
 interface ReindexState {
   collection: string;
@@ -157,6 +159,40 @@ function savedContentForIndex(content: Record<string, unknown>): Record<string, 
   return published;
 }
 
+async function handOff(
+  ctx: PluginContext,
+  collection: string,
+  ids: string[],
+  runId: string | null,
+  chunkId: string,
+): Promise<boolean> {
+  if (!readIndexQueue()) return false;
+  if (!ids.every((id) => isObjectId(id))) return false;
+  const indexes = normalizeIndexRows(await ctx.settings.get("indexes"));
+  if (!indexes.some((row) => row.collection === collection && row.enabled)) return false;
+  try {
+    return (await sendIndexMessage({ collection, ids, runId, chunkId })) === "sent";
+  } catch (error) {
+    ctx.log.warn("Algolia queue send failed", { error: errorName(error) });
+    return false;
+  }
+}
+
+async function publishOrQueue(
+  ctx: PluginContext,
+  collection: string,
+  content: Record<string, unknown>,
+): Promise<void> {
+  const id = idOf(content);
+  if (id && (await handOff(ctx, collection, [id], null, id))) return;
+  await upsert(ctx, collection, content);
+}
+
+async function removeOrQueue(ctx: PluginContext, collection: string, id: string): Promise<void> {
+  if (await handOff(ctx, collection, [id], null, id)) return;
+  await remove(ctx, collection, id);
+}
+
 export function createHooks(): PluginHooks {
   return {
     "content:afterPublish": {
@@ -164,7 +200,7 @@ export function createHooks(): PluginHooks {
       handler: async (event, ctx) => {
         const content = publishedContent(event.content);
         if (!content) return;
-        await upsert(ctx, event.collection, content);
+        await publishOrQueue(ctx, event.collection, content);
       },
     },
     "content:afterSave": {
@@ -172,7 +208,7 @@ export function createHooks(): PluginHooks {
       handler: async (event, ctx) => {
         const content = savedContentForIndex(event.content);
         if (!content) return;
-        await upsert(ctx, event.collection, content);
+        await publishOrQueue(ctx, event.collection, content);
       },
     },
     "content:afterUnpublish": {
@@ -180,14 +216,48 @@ export function createHooks(): PluginHooks {
       handler: async (event, ctx) => {
         const id = idOf(event.content);
         if (!id) return;
-        await remove(ctx, event.collection, id);
+        await removeOrQueue(ctx, event.collection, id);
       },
     },
     "content:afterDelete": {
       timeout: SYNC_TIMEOUT_MS,
-      handler: (event, ctx) => remove(ctx, event.collection, event.id),
+      handler: (event, ctx) => removeOrQueue(ctx, event.collection, event.id),
     },
   };
+}
+
+export async function reconcileIds(
+  ctx: PluginContext,
+  collection: string,
+  ids: string[],
+): Promise<{ indexed: number; failed: number }> {
+  const opened = await openClient(ctx, collection);
+  if (!opened || !ctx.content) throw new Error("Algolia reconcile is not configured");
+  const indexName = opened.config.indexes.find((row) => row.collection === collection && row.enabled)?.indexName;
+  if (!indexName) throw new Error("Algolia reconcile is not configured");
+  const records: AlgoliaRecord[] = [];
+  const deletions: string[] = [];
+  let failed = 0;
+  for (const id of ids) {
+    const item = await ctx.content.get(collection, id);
+    if (!item || item.status !== "published") {
+      deletions.push(id);
+      continue;
+    }
+    const record = await entryRecord(ctx, collection, item);
+    if (!record) failed += 1;
+    else records.push(record);
+  }
+  if (records.length > 0) await opened.client.saveObjects(indexName, records);
+  for (const id of deletions) {
+    try {
+      await opened.client.deleteObject(indexName, id);
+    } catch (error) {
+      if (error instanceof AlgoliaRequestError && error.status === 404) continue;
+      throw error;
+    }
+  }
+  return { indexed: records.length + deletions.length, failed };
 }
 
 function readState(value: unknown): ReindexState | null {
@@ -313,6 +383,75 @@ export async function indexNextPage(ctx: PluginContext, progress: PageProgress):
     failed,
     collection: target.collection,
     next: next ? { collection: next.collection, cursor: null } : null,
+    cursorMissing: false,
+  };
+}
+
+export async function listPublishedIds(
+  ctx: PluginContext,
+  progress: PageProgress,
+): Promise<
+  | { kind: "blocked"; clearState: boolean }
+  | { kind: "list-error"; collection: string }
+  | {
+      kind: "page";
+      ids: string[];
+      collection: string;
+      next: { collection: string; cursor: string | null } | null;
+      cursorMissing: boolean;
+    }
+> {
+  const opened = await openClient(ctx);
+  if (!opened || !ctx.content) return { kind: "blocked", clearState: false };
+  const targets = opened.config.indexes.filter((row) => row.enabled);
+  if (targets.length === 0) return { kind: "blocked", clearState: true };
+  let index = 0;
+  if (progress?.collection) {
+    index = targets.findIndex((row) => row.collection === progress.collection);
+    if (index < 0) index = 0;
+  }
+  const target = targets[index]!;
+  const cursor = progress?.collection === target.collection ? progress.cursor ?? undefined : undefined;
+  let page;
+  try {
+    page = await ctx.content.list(target.collection, {
+      where: { status: "published" },
+      limit: REINDEX_PAGE_SIZE,
+      cursor,
+    });
+  } catch (error) {
+    ctx.log.warn("Algolia reindex could not read entries", {
+      collection: target.collection,
+      error: errorName(error),
+    });
+    return { kind: "list-error", collection: target.collection };
+  }
+  const ids: string[] = [];
+  for (const item of page.items) {
+    if (item.status !== "published" || !isObjectId(item.id)) continue;
+    ids.push(item.id);
+  }
+  if (page.hasMore) {
+    if (!page.cursor) {
+      ctx.log.warn("Algolia reindex stopped because the next page had no cursor", {
+        collection: target.collection,
+      });
+      return { kind: "page", ids, collection: target.collection, next: null, cursorMissing: true };
+    }
+    return {
+      kind: "page",
+      ids,
+      collection: target.collection,
+      next: { collection: target.collection, cursor: page.cursor },
+      cursorMissing: false,
+    };
+  }
+  const nextTarget = targets[index + 1];
+  return {
+    kind: "page",
+    ids,
+    collection: target.collection,
+    next: nextTarget ? { collection: nextTarget.collection, cursor: null } : null,
     cursorMissing: false,
   };
 }

@@ -1,6 +1,7 @@
 import type { PluginContext, RouteContext } from "emdash";
 
 import {
+  ENQUEUE_MAX_PAGES,
   SYNC_BUDGET_MS,
   SYNC_CONTINUE_A,
   SYNC_CONTINUE_B,
@@ -13,20 +14,28 @@ import {
   SYNC_STATE_KEY,
   SYNC_TASK,
 } from "./constants.js";
-import { indexNextPage } from "./indexing.js";
+import { indexNextPage, listPublishedIds } from "./indexing.js";
+import { readIndexQueue, sendIndexMessage } from "./queue.js";
 import { normalizeIndexRows, readSettings, snapshotFromSettings } from "./settings.js";
 import type { SyncIndex, SyncRun, SyncStatus } from "./sync-types.js";
 import { isRecord } from "./values.js";
 
 const CONTINUE_NAMES = new Set([SYNC_TASK, SYNC_CONTINUE_A, SYNC_CONTINUE_B]);
 
+type SyncMode = "direct" | "queue";
+
 interface StoredSync {
   id: string;
   status: Exclude<SyncStatus["status"], "idle">;
+  mode: SyncMode;
   collection: string | null;
   cursor: string | null;
   indexed: number;
   failed: number;
+  enqueued: number;
+  listing: "running" | "done";
+  queuedChunks: string[];
+  countedChunks: string[];
   message: string | null;
   startedAt: string;
   updatedAt: string;
@@ -53,17 +62,34 @@ function storedFrom(value: unknown): StoredSync | null {
   if (typeof value.indexed !== "number" || typeof value.failed !== "number") return null;
   if (!Number.isFinite(value.indexed) || !Number.isFinite(value.failed)) return null;
   const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : nowIso();
+  const enqueued = typeof value.enqueued === "number" && Number.isFinite(value.enqueued) && value.enqueued >= 0
+    ? value.enqueued
+    : 0;
   return {
     id: typeof value.id === "string" && value.id ? value.id : "legacy",
     status: value.status,
+    mode: value.mode === "queue" ? "queue" : "direct",
     collection: typeof value.collection === "string" ? value.collection : null,
     cursor: typeof value.cursor === "string" ? value.cursor : null,
     indexed: value.indexed,
     failed: value.failed,
+    enqueued,
+    listing: value.listing === "done" ? "done" : "running",
+    queuedChunks: stringList(value.queuedChunks),
+    countedChunks: stringList(value.countedChunks),
     message: typeof value.message === "string" ? value.message : null,
     startedAt: typeof value.startedAt === "string" ? value.startedAt : updatedAt,
     updatedAt,
   };
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.length > 0 && item.length <= 300);
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : "Error";
 }
 
 function toRun(job: StoredSync): SyncRun {
@@ -150,12 +176,35 @@ async function readHistory(ctx: PluginContext): Promise<SyncRun[]> {
   return runs;
 }
 
-async function writeJob(ctx: PluginContext, job: StoredSync): Promise<void> {
-  await ctx.kv.set(SYNC_STATE_KEY, job);
+async function writeHistory(ctx: PluginContext, job: StoredSync): Promise<void> {
   const run = toRun(job);
   const history = await readHistory(ctx);
   const runs = [run, ...history.filter((item) => item.id !== run.id)].slice(0, SYNC_HISTORY_LIMIT);
   await ctx.kv.set(SYNC_HISTORY_KEY, runs);
+}
+
+async function writeJob(ctx: PluginContext, job: StoredSync): Promise<void> {
+  await ctx.kv.set(SYNC_STATE_KEY, job);
+  await writeHistory(ctx, job);
+}
+
+async function updateJob(
+  ctx: PluginContext,
+  mutate: (job: StoredSync) => StoredSync | null,
+): Promise<StoredSync | null> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const current = await ctx.kv.getVersioned<unknown>(SYNC_STATE_KEY);
+    if (!current) return null;
+    const job = storedFrom(current.value);
+    if (!job) return null;
+    const next = mutate(job);
+    if (!next) return job;
+    const result = await ctx.kv.compareAndSet(SYNC_STATE_KEY, current.revision, next);
+    if (!result.applied) continue;
+    await writeHistory(ctx, next);
+    return next;
+  }
+  throw new Error("Algolia sync job was updated concurrently");
 }
 
 async function enabledIndexes(ctx: PluginContext): Promise<SyncIndex[]> {
@@ -172,19 +221,30 @@ async function loadOverview(ctx: PluginContext): Promise<SyncStatus> {
   return toStatus(job, runs, await enabledIndexes(ctx));
 }
 
-function freshJob(status: StoredSync["status"], message: string): StoredSync {
+function freshJob(status: StoredSync["status"], message: string, mode: SyncMode = "direct"): StoredSync {
   const at = nowIso();
   return {
     id: newId(),
     status,
+    mode,
     collection: null,
     cursor: null,
     indexed: 0,
     failed: 0,
+    enqueued: 0,
+    listing: "running",
+    queuedChunks: [],
+    countedChunks: [],
     message,
     startedAt: at,
     updatedAt: at,
   };
+}
+
+function queueProgress(enqueued: number, indexed: number, failed: number, complete: boolean): string {
+  const failedText = failed > 0 ? ` ${failed} failed.` : "";
+  if (complete) return `Indexed ${indexed} published entries.${failedText} Sync is complete.`;
+  return `Queued ${enqueued}. Indexed ${indexed}.${failedText}`;
 }
 
 async function refuseReason(ctx: PluginContext): Promise<string | null> {
@@ -320,10 +380,159 @@ export async function runSyncBudget(
   }
 }
 
+async function markQueueFailed(ctx: PluginContext, message: string): Promise<void> {
+  await updateJob(ctx, (job) => {
+    if (job.status !== "running") return null;
+    return { ...job, status: "failed", message, updatedAt: nowIso() };
+  });
+}
+
+export async function syncRunActive(ctx: PluginContext, runId: string): Promise<boolean> {
+  const job = await readJob(ctx);
+  return job?.id === runId && job.status === "running";
+}
+
+export async function accountChunk(
+  ctx: PluginContext,
+  runId: string,
+  chunkId: string,
+  indexed: number,
+  failed: number,
+): Promise<void> {
+  const saved = await updateJob(ctx, (job) => {
+    if (job.id !== runId || job.status !== "running") return null;
+    if (job.countedChunks.includes(chunkId)) return null;
+    const nextIndexed = job.indexed + indexed;
+    const nextFailed = job.failed + failed;
+    const complete = job.listing === "done" && nextIndexed + nextFailed >= job.enqueued;
+    return {
+      ...job,
+      indexed: nextIndexed,
+      failed: nextFailed,
+      countedChunks: [...job.countedChunks, chunkId],
+      status: complete ? "done" : job.status,
+      message: queueProgress(job.enqueued, nextIndexed, nextFailed, complete),
+      updatedAt: nowIso(),
+    };
+  });
+  if (saved && saved.status !== "running") await disarm(ctx);
+}
+
+export async function runEnqueueBudget(
+  ctx: PluginContext,
+  budgetMs: number,
+  fromTask: string | null,
+): Promise<void> {
+  const existing = await readJob(ctx);
+  if (!existing || existing.mode !== "queue") return;
+  if (existing.status !== "running" || existing.listing === "done") {
+    await disarm(ctx);
+    return;
+  }
+  if (!(await claim(ctx))) return;
+  try {
+    const deadline = Date.now() + budgetMs;
+    let pages = 0;
+    while (Date.now() < deadline && pages < ENQUEUE_MAX_PAGES) {
+      const current = await readJob(ctx);
+      if (!current || current.status !== "running") return;
+      if (current.listing === "done") {
+        await disarm(ctx);
+        return;
+      }
+      pages += 1;
+      const step = await listPublishedIds(
+        ctx,
+        current.collection ? { collection: current.collection, cursor: current.cursor } : null,
+      );
+      if (step.kind === "blocked" || step.kind === "list-error") {
+        await markQueueFailed(
+          ctx,
+          step.kind === "list-error"
+            ? "Sync stopped because entries could not be read."
+            : step.clearState
+              ? "Turn on Sync for a collection and save before syncing."
+              : "Save an Application ID and a write key before syncing.",
+        );
+        await disarm(ctx);
+        return;
+      }
+      const chunkId = `${step.collection}:${current.cursor ?? "_"}`;
+      const alreadyQueued = step.ids.length > 0 && current.queuedChunks.includes(chunkId);
+      if (step.ids.length > 0 && !alreadyQueued) {
+        try {
+          const sent = await sendIndexMessage({
+            collection: step.collection,
+            ids: step.ids,
+            runId: current.id,
+            chunkId,
+          });
+          if (sent === "absent") {
+            await markQueueFailed(ctx, "Sync stopped because the queue is unavailable.");
+            await disarm(ctx);
+            return;
+          }
+        } catch (error) {
+          ctx.log.warn("Algolia queue send failed", { error: errorName(error) });
+          const scheduled = await arm(ctx, fromTask);
+          if (!scheduled) {
+            await markQueueFailed(
+              ctx,
+              "Sync paused because background tasks are unavailable. Start sync again to continue.",
+            );
+          }
+          return;
+        }
+      }
+      const saved = await updateJob(ctx, (job) => {
+        if (job.id !== current.id || job.status !== "running") return null;
+        const queued = step.ids.length > 0 && !job.queuedChunks.includes(chunkId);
+        const enqueued = queued ? job.enqueued + step.ids.length : job.enqueued;
+        const queuedChunks = queued ? [...job.queuedChunks, chunkId] : job.queuedChunks;
+        const listing = step.next && !step.cursorMissing ? "running" : "done";
+        const complete = listing === "done" && !step.cursorMissing && job.indexed + job.failed >= enqueued;
+        const status = step.cursorMissing ? "failed" : complete ? "done" : "running";
+        return {
+          ...job,
+          collection: step.next?.collection ?? step.collection,
+          cursor: step.next?.cursor ?? null,
+          enqueued,
+          queuedChunks,
+          listing,
+          status,
+          message: step.cursorMissing
+            ? "Sync stopped because the next page had no cursor."
+            : queueProgress(enqueued, job.indexed, job.failed, complete),
+          updatedAt: nowIso(),
+        };
+      });
+      if (!saved || saved.status !== "running" || saved.listing === "done") {
+        await disarm(ctx);
+        return;
+      }
+    }
+    const scheduled = await arm(ctx, fromTask);
+    if (!scheduled) {
+      await markQueueFailed(ctx, "Sync paused because background tasks are unavailable. Start sync again to continue.");
+    }
+  } catch (error) {
+    ctx.log.warn("Algolia sync could not record queue progress", { error: errorName(error) });
+    await arm(ctx, fromTask);
+  } finally {
+    await release(ctx);
+  }
+}
+
+async function resume(ctx: PluginContext, budgetMs: number, fromTask: string | null): Promise<void> {
+  const existing = await readJob(ctx);
+  if (existing?.mode === "queue") await runEnqueueBudget(ctx, budgetMs, fromTask);
+  else await runSyncBudget(ctx, budgetMs, fromTask);
+}
+
 export async function startSync(ctx: PluginContext): Promise<SyncStatus> {
   const existing = await readJob(ctx);
   if (existing?.status === "running") {
-    await runSyncBudget(ctx, SYNC_START_BUDGET_MS, null);
+    await resume(ctx, SYNC_START_BUDGET_MS, null);
     return loadOverview(ctx);
   }
   const reason = await refuseReason(ctx);
@@ -331,8 +540,9 @@ export async function startSync(ctx: PluginContext): Promise<SyncStatus> {
     await writeJob(ctx, freshJob("failed", reason));
     return loadOverview(ctx);
   }
-  await writeJob(ctx, freshJob("running", "Sync is running."));
-  await runSyncBudget(ctx, SYNC_START_BUDGET_MS, null);
+  const mode = readIndexQueue() ? "queue" : "direct";
+  await writeJob(ctx, freshJob("running", "Sync is running.", mode));
+  await resume(ctx, SYNC_START_BUDGET_MS, null);
   return loadOverview(ctx);
 }
 
@@ -352,7 +562,7 @@ export async function stopSync(ctx: PluginContext): Promise<SyncStatus> {
 
 export async function continueSync(name: string, ctx: PluginContext): Promise<void> {
   if (!CONTINUE_NAMES.has(name)) return;
-  await runSyncBudget(ctx, SYNC_BUDGET_MS, name);
+  await resume(ctx, SYNC_BUDGET_MS, name);
 }
 
 export async function handleSyncStatus(ctx: RouteContext): Promise<SyncStatus> {

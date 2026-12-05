@@ -342,6 +342,20 @@ const elements = {
 	mediaPicker
 };
 new TextEncoder();
+// src/queue.ts
+const INDEX_QUEUE_KEY = "EMDASH_ALGOLIA_QUEUE";
+function readIndexQueue() {
+	const value = globalThis[INDEX_QUEUE_KEY];
+	if (!value || typeof value !== "object") return null;
+	if (typeof value.sendBatch !== "function") return null;
+	return value;
+}
+async function sendIndexMessage(message) {
+	const queue = readIndexQueue();
+	if (!queue) return "absent";
+	await queue.sendBatch([{ body: message }]);
+	return "sent";
+}
 // src/record.ts
 function entryFromContent(content) {
 	if (typeof content.id !== "string" || !isObjectId(content.id)) return null;
@@ -395,11 +409,11 @@ async function openClient(ctx, collection) {
 			client: createAlgoliaClient(config.appId, config.writeApiKey, (url, init) => ctx.http.fetch(url, init))
 		};
 	} catch (error) {
-		ctx.log.warn("Algolia settings could not be read", { error: errorName(error) });
+		ctx.log.warn("Algolia settings could not be read", { error: errorName$1(error) });
 		return null;
 	}
 }
-function errorName(error) {
+function errorName$1(error) {
 	return error instanceof Error ? error.name : "Error";
 }
 async function publicUrl(ctx, collection, id) {
@@ -434,7 +448,7 @@ async function upsert(ctx, collection, content) {
 		ctx.log.warn("Algolia index update failed", {
 			collection,
 			status: error instanceof Error && "status" in error ? error.status : void 0,
-			error: errorName(error)
+			error: errorName$1(error)
 		});
 	}
 }
@@ -449,7 +463,7 @@ async function remove(ctx, collection, id) {
 		ctx.log.warn("Algolia index delete failed", {
 			collection,
 			status: error instanceof Error && "status" in error ? error.status : void 0,
-			error: errorName(error)
+			error: errorName$1(error)
 		});
 	}
 }
@@ -465,6 +479,31 @@ function savedContentForIndex(content) {
 	if (!published || isRecord(content.liveData)) return null;
 	return published;
 }
+async function handOff(ctx, collection, ids, runId, chunkId) {
+	if (!readIndexQueue()) return false;
+	if (!ids.every((id) => isObjectId(id))) return false;
+	if (!normalizeIndexRows(await ctx.settings.get("indexes")).some((row) => row.collection === collection && row.enabled)) return false;
+	try {
+		return await sendIndexMessage({
+			collection,
+			ids,
+			runId,
+			chunkId
+		}) === "sent";
+	} catch (error) {
+		ctx.log.warn("Algolia queue send failed", { error: errorName$1(error) });
+		return false;
+	}
+}
+async function publishOrQueue(ctx, collection, content) {
+	const id = idOf(content);
+	if (id && await handOff(ctx, collection, [id], null, id)) return;
+	await upsert(ctx, collection, content);
+}
+async function removeOrQueue(ctx, collection, id) {
+	if (await handOff(ctx, collection, [id], null, id)) return;
+	await remove(ctx, collection, id);
+}
 function createHooks() {
 	return {
 		"content:afterPublish": {
@@ -472,7 +511,7 @@ function createHooks() {
 			handler: async (event, ctx) => {
 				const content = publishedContent(event.content);
 				if (!content) return;
-				await upsert(ctx, event.collection, content);
+				await publishOrQueue(ctx, event.collection, content);
 			}
 		},
 		"content:afterSave": {
@@ -480,7 +519,7 @@ function createHooks() {
 			handler: async (event, ctx) => {
 				const content = savedContentForIndex(event.content);
 				if (!content) return;
-				await upsert(ctx, event.collection, content);
+				await publishOrQueue(ctx, event.collection, content);
 			}
 		},
 		"content:afterUnpublish": {
@@ -488,13 +527,43 @@ function createHooks() {
 			handler: async (event, ctx) => {
 				const id = idOf(event.content);
 				if (!id) return;
-				await remove(ctx, event.collection, id);
+				await removeOrQueue(ctx, event.collection, id);
 			}
 		},
 		"content:afterDelete": {
 			timeout: SYNC_TIMEOUT_MS,
-			handler: (event, ctx) => remove(ctx, event.collection, event.id)
+			handler: (event, ctx) => removeOrQueue(ctx, event.collection, event.id)
 		}
+	};
+}
+async function reconcileIds(ctx, collection, ids) {
+	const opened = await openClient(ctx, collection);
+	if (!opened || !ctx.content) throw new Error("Algolia reconcile is not configured");
+	const indexName = opened.config.indexes.find((row) => row.collection === collection && row.enabled)?.indexName;
+	if (!indexName) throw new Error("Algolia reconcile is not configured");
+	const records = [];
+	const deletions = [];
+	let failed = 0;
+	for (const id of ids) {
+		const item = await ctx.content.get(collection, id);
+		if (!item || item.status !== "published") {
+			deletions.push(id);
+			continue;
+		}
+		const record = await entryRecord(ctx, collection, item);
+		if (!record) failed += 1;
+		else records.push(record);
+	}
+	if (records.length > 0) await opened.client.saveObjects(indexName, records);
+	for (const id of deletions) try {
+		await opened.client.deleteObject(indexName, id);
+	} catch (error) {
+		if (error instanceof AlgoliaRequestError && error.status === 404) continue;
+		throw error;
+	}
+	return {
+		indexed: records.length + deletions.length,
+		failed
 	};
 }
 async function indexNextPage(ctx, progress) {
@@ -525,7 +594,7 @@ async function indexNextPage(ctx, progress) {
 	} catch (error) {
 		ctx.log.warn("Algolia reindex could not read entries", {
 			collection: target.collection,
-			error: errorName(error)
+			error: errorName$1(error)
 		});
 		return {
 			kind: "list-error",
@@ -543,7 +612,7 @@ async function indexNextPage(ctx, progress) {
 			failed += 1;
 			ctx.log.warn("Algolia reindex failed for an entry", {
 				collection: target.collection,
-				error: errorName(error)
+				error: errorName$1(error)
 			});
 		}
 	}
@@ -554,7 +623,7 @@ async function indexNextPage(ctx, progress) {
 	} catch (error) {
 		ctx.log.warn("Algolia reindex batch failed", {
 			collection: target.collection,
-			error: errorName(error)
+			error: errorName$1(error)
 		});
 		for (const record of records) try {
 			await opened.client.saveObject(target.indexName, record);
@@ -563,7 +632,7 @@ async function indexNextPage(ctx, progress) {
 			failed += 1;
 			ctx.log.warn("Algolia reindex failed for an entry", {
 				collection: target.collection,
-				error: errorName(itemError)
+				error: errorName$1(itemError)
 			});
 		}
 	}
@@ -599,6 +668,80 @@ async function indexNextPage(ctx, progress) {
 		collection: target.collection,
 		next: next ? {
 			collection: next.collection,
+			cursor: null
+		} : null,
+		cursorMissing: false
+	};
+}
+async function listPublishedIds(ctx, progress) {
+	const opened = await openClient(ctx);
+	if (!opened || !ctx.content) return {
+		kind: "blocked",
+		clearState: false
+	};
+	const targets = opened.config.indexes.filter((row) => row.enabled);
+	if (targets.length === 0) return {
+		kind: "blocked",
+		clearState: true
+	};
+	let index = 0;
+	if (progress?.collection) {
+		index = targets.findIndex((row) => row.collection === progress.collection);
+		if (index < 0) index = 0;
+	}
+	const target = targets[index];
+	const cursor = progress?.collection === target.collection ? progress.cursor ?? void 0 : void 0;
+	let page;
+	try {
+		page = await ctx.content.list(target.collection, {
+			where: { status: "published" },
+			limit: 20,
+			cursor
+		});
+	} catch (error) {
+		ctx.log.warn("Algolia reindex could not read entries", {
+			collection: target.collection,
+			error: errorName$1(error)
+		});
+		return {
+			kind: "list-error",
+			collection: target.collection
+		};
+	}
+	const ids = [];
+	for (const item of page.items) {
+		if (item.status !== "published" || !isObjectId(item.id)) continue;
+		ids.push(item.id);
+	}
+	if (page.hasMore) {
+		if (!page.cursor) {
+			ctx.log.warn("Algolia reindex stopped because the next page had no cursor", { collection: target.collection });
+			return {
+				kind: "page",
+				ids,
+				collection: target.collection,
+				next: null,
+				cursorMissing: true
+			};
+		}
+		return {
+			kind: "page",
+			ids,
+			collection: target.collection,
+			next: {
+				collection: target.collection,
+				cursor: page.cursor
+			},
+			cursorMissing: false
+		};
+	}
+	const nextTarget = targets[index + 1];
+	return {
+		kind: "page",
+		ids,
+		collection: target.collection,
+		next: nextTarget ? {
+			collection: nextTarget.collection,
 			cursor: null
 		} : null,
 		cursorMissing: false
@@ -1033,17 +1176,30 @@ function storedFrom(value) {
 	if (typeof value.indexed !== "number" || typeof value.failed !== "number") return null;
 	if (!Number.isFinite(value.indexed) || !Number.isFinite(value.failed)) return null;
 	const updatedAt = typeof value.updatedAt === "string" ? value.updatedAt : nowIso();
+	const enqueued = typeof value.enqueued === "number" && Number.isFinite(value.enqueued) && value.enqueued >= 0 ? value.enqueued : 0;
 	return {
 		id: typeof value.id === "string" && value.id ? value.id : "legacy",
 		status: value.status,
+		mode: value.mode === "queue" ? "queue" : "direct",
 		collection: typeof value.collection === "string" ? value.collection : null,
 		cursor: typeof value.cursor === "string" ? value.cursor : null,
 		indexed: value.indexed,
 		failed: value.failed,
+		enqueued,
+		listing: value.listing === "done" ? "done" : "running",
+		queuedChunks: stringList(value.queuedChunks),
+		countedChunks: stringList(value.countedChunks),
 		message: typeof value.message === "string" ? value.message : null,
 		startedAt: typeof value.startedAt === "string" ? value.startedAt : updatedAt,
 		updatedAt
 	};
+}
+function stringList(value) {
+	if (!Array.isArray(value)) return [];
+	return value.filter((item) => typeof item === "string" && item.length > 0 && item.length <= 300);
+}
+function errorName(error) {
+	return error instanceof Error ? error.name : "Error";
 }
 function toRun(job) {
 	return {
@@ -1115,11 +1271,28 @@ async function readHistory(ctx) {
 	}
 	return runs;
 }
-async function writeJob(ctx, job) {
-	await ctx.kv.set(SYNC_STATE_KEY, job);
+async function writeHistory(ctx, job) {
 	const run = toRun(job);
 	const runs = [run, ...(await readHistory(ctx)).filter((item) => item.id !== run.id)].slice(0, 20);
 	await ctx.kv.set(SYNC_HISTORY_KEY, runs);
+}
+async function writeJob(ctx, job) {
+	await ctx.kv.set(SYNC_STATE_KEY, job);
+	await writeHistory(ctx, job);
+}
+async function updateJob(ctx, mutate) {
+	for (let attempt = 0; attempt < 8; attempt += 1) {
+		const current = await ctx.kv.getVersioned(SYNC_STATE_KEY);
+		if (!current) return null;
+		const job = storedFrom(current.value);
+		if (!job) return null;
+		const next = mutate(job);
+		if (!next) return job;
+		if (!(await ctx.kv.compareAndSet("state:sync", current.revision, next)).applied) continue;
+		await writeHistory(ctx, next);
+		return next;
+	}
+	throw new Error("Algolia sync job was updated concurrently");
 }
 async function enabledIndexes(ctx) {
 	return normalizeIndexRows(await ctx.settings.get("indexes")).filter((row) => row.enabled).map((row) => ({
@@ -1132,19 +1305,29 @@ async function loadOverview(ctx) {
 	const history = await readHistory(ctx);
 	return toStatus(job, job ? [toRun(job), ...history.filter((item) => item.id !== job.id)].slice(0, 20) : history, await enabledIndexes(ctx));
 }
-function freshJob(status, message) {
+function freshJob(status, message, mode = "direct") {
 	const at = nowIso();
 	return {
 		id: newId(),
 		status,
+		mode,
 		collection: null,
 		cursor: null,
 		indexed: 0,
 		failed: 0,
+		enqueued: 0,
+		listing: "running",
+		queuedChunks: [],
+		countedChunks: [],
 		message,
 		startedAt: at,
 		updatedAt: at
 	};
+}
+function queueProgress(enqueued, indexed, failed, complete) {
+	const failedText = failed > 0 ? ` ${failed} failed.` : "";
+	if (complete) return `Indexed ${indexed} published entries.${failedText} Sync is complete.`;
+	return `Queued ${enqueued}. Indexed ${indexed}.${failedText}`;
 }
 async function refuseReason(ctx) {
 	const snapshot = snapshotFromSettings(await readSettings(ctx.settings));
@@ -1260,9 +1443,126 @@ async function runSyncBudget(ctx, budgetMs, fromTask) {
 		await release(ctx);
 	}
 }
+async function markQueueFailed(ctx, message) {
+	await updateJob(ctx, (job) => {
+		if (job.status !== "running") return null;
+		return {
+			...job,
+			status: "failed",
+			message,
+			updatedAt: nowIso()
+		};
+	});
+}
+async function syncRunActive(ctx, runId) {
+	const job = await readJob(ctx);
+	return job?.id === runId && job.status === "running";
+}
+async function accountChunk(ctx, runId, chunkId, indexed, failed) {
+	const saved = await updateJob(ctx, (job) => {
+		if (job.id !== runId || job.status !== "running") return null;
+		if (job.countedChunks.includes(chunkId)) return null;
+		const nextIndexed = job.indexed + indexed;
+		const nextFailed = job.failed + failed;
+		const complete = job.listing === "done" && nextIndexed + nextFailed >= job.enqueued;
+		return {
+			...job,
+			indexed: nextIndexed,
+			failed: nextFailed,
+			countedChunks: [...job.countedChunks, chunkId],
+			status: complete ? "done" : job.status,
+			message: queueProgress(job.enqueued, nextIndexed, nextFailed, complete),
+			updatedAt: nowIso()
+		};
+	});
+	if (saved && saved.status !== "running") await disarm(ctx);
+}
+async function runEnqueueBudget(ctx, budgetMs, fromTask) {
+	const existing = await readJob(ctx);
+	if (!existing || existing.mode !== "queue") return;
+	if (existing.status !== "running" || existing.listing === "done") {
+		await disarm(ctx);
+		return;
+	}
+	if (!await claim(ctx)) return;
+	try {
+		const deadline = Date.now() + budgetMs;
+		let pages = 0;
+		while (Date.now() < deadline && pages < 500) {
+			const current = await readJob(ctx);
+			if (!current || current.status !== "running") return;
+			if (current.listing === "done") {
+				await disarm(ctx);
+				return;
+			}
+			pages += 1;
+			const step = await listPublishedIds(ctx, current.collection ? {
+				collection: current.collection,
+				cursor: current.cursor
+			} : null);
+			if (step.kind === "blocked" || step.kind === "list-error") {
+				await markQueueFailed(ctx, step.kind === "list-error" ? "Sync stopped because entries could not be read." : step.clearState ? "Turn on Sync for a collection and save before syncing." : "Save an Application ID and a write key before syncing.");
+				await disarm(ctx);
+				return;
+			}
+			const chunkId = `${step.collection}:${current.cursor ?? "_"}`;
+			const alreadyQueued = step.ids.length > 0 && current.queuedChunks.includes(chunkId);
+			if (step.ids.length > 0 && !alreadyQueued) try {
+				if (await sendIndexMessage({
+					collection: step.collection,
+					ids: step.ids,
+					runId: current.id,
+					chunkId
+				}) === "absent") {
+					await markQueueFailed(ctx, "Sync stopped because the queue is unavailable.");
+					await disarm(ctx);
+					return;
+				}
+			} catch (error) {
+				ctx.log.warn("Algolia queue send failed", { error: errorName(error) });
+				if (!await arm(ctx, fromTask)) await markQueueFailed(ctx, "Sync paused because background tasks are unavailable. Start sync again to continue.");
+				return;
+			}
+			const saved = await updateJob(ctx, (job) => {
+				if (job.id !== current.id || job.status !== "running") return null;
+				const queued = step.ids.length > 0 && !job.queuedChunks.includes(chunkId);
+				const enqueued = queued ? job.enqueued + step.ids.length : job.enqueued;
+				const queuedChunks = queued ? [...job.queuedChunks, chunkId] : job.queuedChunks;
+				const listing = step.next && !step.cursorMissing ? "running" : "done";
+				const complete = listing === "done" && !step.cursorMissing && job.indexed + job.failed >= enqueued;
+				const status = step.cursorMissing ? "failed" : complete ? "done" : "running";
+				return {
+					...job,
+					collection: step.next?.collection ?? step.collection,
+					cursor: step.next?.cursor ?? null,
+					enqueued,
+					queuedChunks,
+					listing,
+					status,
+					message: step.cursorMissing ? "Sync stopped because the next page had no cursor." : queueProgress(enqueued, job.indexed, job.failed, complete),
+					updatedAt: nowIso()
+				};
+			});
+			if (!saved || saved.status !== "running" || saved.listing === "done") {
+				await disarm(ctx);
+				return;
+			}
+		}
+		if (!await arm(ctx, fromTask)) await markQueueFailed(ctx, "Sync paused because background tasks are unavailable. Start sync again to continue.");
+	} catch (error) {
+		ctx.log.warn("Algolia sync could not record queue progress", { error: errorName(error) });
+		await arm(ctx, fromTask);
+	} finally {
+		await release(ctx);
+	}
+}
+async function resume(ctx, budgetMs, fromTask) {
+	if ((await readJob(ctx))?.mode === "queue") await runEnqueueBudget(ctx, budgetMs, fromTask);
+	else await runSyncBudget(ctx, budgetMs, fromTask);
+}
 async function startSync(ctx) {
 	if ((await readJob(ctx))?.status === "running") {
-		await runSyncBudget(ctx, SYNC_START_BUDGET_MS, null);
+		await resume(ctx, SYNC_START_BUDGET_MS, null);
 		return loadOverview(ctx);
 	}
 	const reason = await refuseReason(ctx);
@@ -1270,8 +1570,8 @@ async function startSync(ctx) {
 		await writeJob(ctx, freshJob("failed", reason));
 		return loadOverview(ctx);
 	}
-	await writeJob(ctx, freshJob("running", "Sync is running."));
-	await runSyncBudget(ctx, SYNC_START_BUDGET_MS, null);
+	await writeJob(ctx, freshJob("running", "Sync is running.", readIndexQueue() ? "queue" : "direct"));
+	await resume(ctx, SYNC_START_BUDGET_MS, null);
 	return loadOverview(ctx);
 }
 async function stopSync(ctx) {
@@ -1288,7 +1588,7 @@ async function stopSync(ctx) {
 }
 async function continueSync(name, ctx) {
 	if (!CONTINUE_NAMES.has(name)) return;
-	await runSyncBudget(ctx, SYNC_BUDGET_MS, name);
+	await resume(ctx, SYNC_BUDGET_MS, name);
 }
 async function handleSyncStatus(ctx) {
 	return loadOverview(ctx);
@@ -1298,6 +1598,46 @@ async function handleSyncStart(ctx) {
 }
 async function handleSyncStop(ctx) {
 	return stopSync(ctx);
+}
+// src/reconcile.ts
+function messageFrom(input) {
+	if (!isRecord(input)) return null;
+	if (typeof input.collection !== "string" || !isCollectionSlug(input.collection)) return null;
+	if (!Array.isArray(input.ids) || input.ids.length === 0 || input.ids.length > 100) return null;
+	if (!input.ids.every((id) => typeof id === "string" && isObjectId(id))) return null;
+	if (!(input.runId === null || typeof input.runId === "string" && input.runId.length > 0)) return null;
+	if (typeof input.chunkId !== "string" || input.chunkId.length === 0 || input.chunkId.length > 300) return null;
+	return {
+		collection: input.collection,
+		ids: input.ids,
+		runId: input.runId,
+		chunkId: input.chunkId
+	};
+}
+async function handleReconcile(ctx) {
+	const message = messageFrom(ctx.input);
+	if (!message) return {
+		indexed: 0,
+		failed: 0
+	};
+	if (message.runId && !await syncRunActive(ctx, message.runId)) return {
+		indexed: 0,
+		failed: 0
+	};
+	const finalAttempt = ctx.request.headers.get("x-emdash-algolia-final") === "1";
+	try {
+		const counts = await reconcileIds(ctx, message.collection, message.ids);
+		if (message.runId) await accountChunk(ctx, message.runId, message.chunkId, counts.indexed, counts.failed);
+		return counts;
+	} catch (error) {
+		ctx.log.warn("Algolia reconcile failed", { error: error instanceof Error ? error.name : "Error" });
+		if (!finalAttempt) throw error;
+		if (message.runId) await accountChunk(ctx, message.runId, message.chunkId, 0, message.ids.length);
+		return {
+			indexed: 0,
+			failed: message.ids.length
+		};
+	}
 }
 // src/index.ts
 function emdashAlgolia() {
@@ -1341,6 +1681,10 @@ function createPlugin() {
 			presence: {
 				permission: "content:read",
 				handler: handlePresence
+			},
+			reconcile: {
+				permission: "plugins:manage",
+				handler: handleReconcile
 			}
 		},
 		admin: {

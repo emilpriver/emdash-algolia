@@ -16,6 +16,7 @@ export const SYNC_CONTINUE_B = "sync-b";
 export const SYNC_BUDGET_MS = 12_000;
 export const SYNC_START_BUDGET_MS = 3_000;
 export const SYNC_MAX_PAGES = 25;
+export const ENQUEUE_MAX_PAGES = 500;
 export const SYNC_LOCK_MS = 20_000;
 export const ADMIN_ENTRY = "emdash-algolia/admin";
 export const DEFAULT_HITS_PER_PAGE = 10;

@@ -11,6 +11,8 @@
     },
     "./search": {
       "types": "./dist/search.d.mts",
+      "workerd": "./dist/search.mjs",
+      "worker": "./dist/search.mjs",
       "browser": "./dist/search-browser.mjs",
       "import": "./dist/search.mjs"
     },

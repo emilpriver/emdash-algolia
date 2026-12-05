@@ -115,10 +115,15 @@ describe("search", () => {
       SearchInputError,
     );
     vi.stubGlobal("window", {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ hits: [], nbHits: 0, page: 0, hitsPerPage: 8, nbPages: 0 })),
+    );
+    await expect(search({ collection: "articles", query: "launch" })).resolves.toMatchObject({ hits: [] });
+    vi.stubGlobal("document", {});
     await expect(search({ collection: "articles", query: "launch" })).rejects.toThrow(
       /only run on the server/,
     );
-    expect(getPluginSettings).not.toHaveBeenCalled();
   });
 
   it("hides a settings decryption failure", async () => {

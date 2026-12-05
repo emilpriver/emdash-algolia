@@ -3,7 +3,7 @@ import { E as searchConfigFromSettings, n as normalizeSearchQuery, r as runSearc
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // src/server-guard.ts
 function assertServer() {
-	if (import.meta.env?.SSR === false || typeof globalThis.window !== "undefined") throw new Error("emdash-algolia/search can only run on the server");
+	if (typeof document !== "undefined") throw new Error("emdash-algolia/search can only run on the server");
 }
 // src/search.ts
 async function search(input) {

@@ -1,0 +1,14 @@
+export const PLUGIN_ID = "emdash-algolia";
+export const PLUGIN_VERSION = "0.1.0";
+export const ENTRYPOINT = "emdash-algolia";
+export const SETTINGS_PAGE = "/settings";
+export const REINDEX_STATE_KEY = "state:reindex";
+export const REINDEX_PAGE_SIZE = 20;
+export const DEFAULT_HITS_PER_PAGE = 10;
+export const MAX_HITS_PER_PAGE = 20;
+export const MAX_PAGE = 100;
+export const MAX_QUERY_LENGTH = 512;
+export const TITLE_LENGTH = 300;
+export const EXCERPT_LENGTH = 500;
+export const SYNC_TIMEOUT_MS = 15_000;
+export const TEXT_FIELD_TYPES = new Set(["string", "text", "portableText"]);

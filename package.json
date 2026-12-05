@@ -1,0 +1,45 @@
+{
+  "name": "emdash-algolia",
+  "version": "0.1.0",
+  "description": "Index published EmDash entries in Algolia and search them from server code.",
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./search": {
+      "types": "./dist/search.d.mts",
+      "browser": "./dist/search-browser.mjs",
+      "import": "./dist/search.mjs"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsdown",
+    "prepare": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "peerDependencies": {
+    "emdash": ">=1.5.0"
+  },
+  "devDependencies": {
+    "@emdash-cms/blocks": "1.7.0",
+    "emdash": "1.5.0",
+    "tsdown": "0.23.8",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  },
+  "keywords": ["emdash", "emdash-plugin", "algolia", "search"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/emilpriver/emdash-algolia.git"
+  },
+  "engines": {
+    "node": ">=22.16"
+  }
+}

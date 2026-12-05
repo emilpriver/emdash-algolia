@@ -1,0 +1,3 @@
+import { a as AlgoliaRequestError, i as AlgoliaNotConfiguredError, n as SearchQuery, o as CollectionNotIndexedError, r as SearchResult, s as SearchInputError, t as SearchHit } from "./search-types-CKuWDDVI.mjs";
+export declare function search(input: SearchQuery): Promise<SearchResult>;
+export { AlgoliaNotConfiguredError, AlgoliaRequestError, CollectionNotIndexedError, type SearchHit, SearchInputError, type SearchQuery, type SearchResult };

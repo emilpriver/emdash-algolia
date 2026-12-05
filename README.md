@@ -8,7 +8,7 @@ This is a native plugin. It runs in the site process because `emdash-algolia/sea
 
 ## Install
 
-The package is not on npm yet. Install it from GitHub. Node 22.16 or newer is required, and the install builds the package.
+The package is not on npm yet. Install it from GitHub. Node 22.16 or newer is required.
 
 ```bash
 pnpm add github:emilpriver/emdash-algolia

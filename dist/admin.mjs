@@ -29,6 +29,52 @@ function actionButtonStyle(kind, disabled) {
 		opacity: disabled ? .6 : 1
 	};
 }
+function SearchDays({ days }) {
+	if (days.length === 0) return /* @__PURE__ */ jsx("span", { children: "No daily search counts in this window." });
+	const peak = Math.max(...days.map((day) => day.count), 1);
+	return /* @__PURE__ */ jsx("div", {
+		role: "img",
+		"aria-label": days.map((day) => `${day.date}: ${day.count}`).join(", "),
+		style: {
+			display: "grid",
+			gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+			gap: "0.35rem",
+			alignItems: "end"
+		},
+		children: days.map((day) => /* @__PURE__ */ jsxs("div", {
+			style: {
+				display: "grid",
+				gap: "0.25rem",
+				justifyItems: "center"
+			},
+			children: [
+				/* @__PURE__ */ jsx("span", {
+					style: { fontSize: "0.75rem" },
+					children: day.count
+				}),
+				/* @__PURE__ */ jsx("div", {
+					style: {
+						height: "5rem",
+						width: "100%",
+						display: "flex",
+						alignItems: "flex-end"
+					},
+					children: /* @__PURE__ */ jsx("div", { style: {
+						width: "100%",
+						height: `${Math.round(day.count / peak * 100)}%`,
+						minHeight: day.count > 0 ? "2px" : 0,
+						background: "#1c1917",
+						borderRadius: "0.15rem 0.15rem 0 0"
+					} })
+				}),
+				/* @__PURE__ */ jsx("span", {
+					style: { fontSize: "0.7rem" },
+					children: day.date.slice(5)
+				})
+			]
+		}, day.date))
+	});
+}
 function SyncProgress({ run }) {
 	if (run.status === "running") return /* @__PURE__ */ jsx("progress", {
 		"aria-label": "Sync in progress",
@@ -236,7 +282,7 @@ function AnalyticsPage() {
 				},
 				children: "Analytics"
 			}),
-			/* @__PURE__ */ jsx("p", { children: "Record counts use the query key. Search counts use the Analytics API key and cover the last 8 days." }),
+			/* @__PURE__ */ jsx("p", { children: "Record counts use the query key. Search counts and the daily bars use the Analytics API key and cover the last 8 days." }),
 			error ? /* @__PURE__ */ jsx("p", {
 				role: "alert",
 				children: error
@@ -273,6 +319,7 @@ function AnalyticsPage() {
 							/* @__PURE__ */ jsx("span", { children: row.collections.join(", ") }),
 							/* @__PURE__ */ jsx("span", { children: row.records === null ? "Records unavailable." : `${row.recordsApproximate ? "About " : ""}${row.records} records.` }),
 							/* @__PURE__ */ jsx("span", { children: row.searches === null ? "Searches unavailable." : `${row.searches} searches in the last 8 days.` }),
+							row.searches === null ? null : /* @__PURE__ */ jsx(SearchDays, { days: row.days }),
 							row.error ? /* @__PURE__ */ jsx("span", { children: row.error }) : null
 						]
 					}, row.indexName))

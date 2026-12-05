@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { apiFetch, parseApiResponse } from "emdash/plugin-utils";
 
-import type { AnalyticsStatus } from "./analytics-types.js";
+import type { AnalyticsStatus, SearchDay } from "./analytics-types.js";
 import type { SyncRun, SyncStatus } from "./sync-types.js";
 
 const STATUS_URL = "/_emdash/api/plugins/emdash-algolia/sync-status";
@@ -32,6 +32,41 @@ function actionButtonStyle(kind: "start" | "stop", disabled: boolean): CSSProper
     cursor: disabled ? "default" : "pointer",
     opacity: disabled ? 0.6 : 1,
   };
+}
+
+function SearchDays({ days }: { days: SearchDay[] }) {
+  if (days.length === 0) return <span>No daily search counts in this window.</span>;
+  const peak = Math.max(...days.map((day) => day.count), 1);
+  return (
+    <div
+      role="img"
+      aria-label={days.map((day) => `${day.date}: ${day.count}`).join(", ")}
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+        gap: "0.35rem",
+        alignItems: "end",
+      }}
+    >
+      {days.map((day) => (
+        <div key={day.date} style={{ display: "grid", gap: "0.25rem", justifyItems: "center" }}>
+          <span style={{ fontSize: "0.75rem" }}>{day.count}</span>
+          <div style={{ height: "5rem", width: "100%", display: "flex", alignItems: "flex-end" }}>
+            <div
+              style={{
+                width: "100%",
+                height: `${Math.round((day.count / peak) * 100)}%`,
+                minHeight: day.count > 0 ? "2px" : 0,
+                background: "#1c1917",
+                borderRadius: "0.15rem 0.15rem 0 0",
+              }}
+            />
+          </div>
+          <span style={{ fontSize: "0.7rem" }}>{day.date.slice(5)}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function SyncProgress({ run }: { run: SyncRun }) {
@@ -205,7 +240,10 @@ export function AnalyticsPage() {
   return (
     <section style={{ display: "grid", gap: "1rem", maxWidth: "40rem" }}>
       <h1 style={{ fontSize: "1.5rem", fontWeight: 600 }}>Analytics</h1>
-      <p>Record counts use the query key. Search counts use the Analytics API key and cover the last 8 days.</p>
+      <p>
+        Record counts use the query key. Search counts and the daily bars use the Analytics API key and cover the
+        last 8 days.
+      </p>
       {error ? <p role="alert">{error}</p> : null}
       {stats && !stats.configured ? <p role="alert">{stats.message}</p> : null}
       {stats?.configured ? (
@@ -226,6 +264,7 @@ export function AnalyticsPage() {
                   <span>
                     {row.searches === null ? "Searches unavailable." : `${row.searches} searches in the last 8 days.`}
                   </span>
+                  {row.searches === null ? null : <SearchDays days={row.days} />}
                   {row.error ? <span>{row.error}</span> : null}
                 </li>
               ))}

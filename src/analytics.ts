@@ -50,6 +50,17 @@ function countOf(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+function daysOf(value: unknown): Array<{ date: string; count: number }> {
+  if (!Array.isArray(value)) return [];
+  return value
+    .flatMap((item) => {
+      if (!isRecord(item) || typeof item.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return [];
+      const count = countOf(item.count);
+      return count === null ? [] : [{ date: item.date, count }];
+    })
+    .sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
+}
+
 async function recordCount(
   appId: string,
   queryKey: string,
@@ -87,7 +98,7 @@ async function searchCount(
   region: "us" | "de",
   indexName: string,
   fetchImpl: FetchLike,
-): Promise<{ searches: number | null; error: string | null }> {
+): Promise<{ searches: number | null; days: Array<{ date: string; count: number }>; error: string | null }> {
   try {
     const response = await fetchImpl(
       `https://analytics.${region}.algolia.com/2/searches/count?index=${encodeURIComponent(indexName)}`,
@@ -102,13 +113,14 @@ async function searchCount(
       },
     );
     const payload = await readJson(response, apiKey);
-    const searches = countOf(isRecord(payload) ? payload.count : null);
+    const body = isRecord(payload) ? payload : {};
+    const searches = countOf(body.count);
     if (searches === null) {
-      return { searches: null, error: "Algolia did not return a search count." };
+      return { searches: null, days: [], error: "Algolia did not return a search count." };
     }
-    return { searches, error: null };
+    return { searches, days: daysOf(body.dates), error: null };
   } catch (error) {
-    return { searches: null, error: failure(error) };
+    return { searches: null, days: [], error: failure(error) };
   }
 }
 
@@ -137,6 +149,7 @@ async function loadIndex(
     records: records.records,
     recordsApproximate: records.recordsApproximate,
     searches: searches.searches,
+    days: searches.days,
     error: error || null,
   };
 }

@@ -853,6 +853,17 @@ async function readJson(response, apiKey) {
 function countOf(value) {
 	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
+function daysOf(value) {
+	if (!Array.isArray(value)) return [];
+	return value.flatMap((item) => {
+		if (!isRecord(item) || typeof item.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return [];
+		const count = countOf(item.count);
+		return count === null ? [] : [{
+			date: item.date,
+			count
+		}];
+	}).sort((left, right) => left.date < right.date ? -1 : left.date > right.date ? 1 : 0);
+}
 async function recordCount(appId, queryKey, indexName, fetchImpl) {
 	try {
 		const payload = await createAlgoliaClient(appId, queryKey, fetchImpl).search(indexName, {
@@ -893,18 +904,22 @@ async function searchCount(appId, apiKey, region, indexName, fetchImpl) {
 				"x-algolia-api-key": apiKey
 			}
 		}), apiKey);
-		const searches = countOf(isRecord(payload) ? payload.count : null);
+		const body = isRecord(payload) ? payload : {};
+		const searches = countOf(body.count);
 		if (searches === null) return {
 			searches: null,
+			days: [],
 			error: "Algolia did not return a search count."
 		};
 		return {
 			searches,
+			days: daysOf(body.dates),
 			error: null
 		};
 	} catch (error) {
 		return {
 			searches: null,
+			days: [],
 			error: failure(error)
 		};
 	}
@@ -922,6 +937,7 @@ async function loadIndex(appId, analyticsKey, queryKey, region, index, fetchImpl
 		records: records.records,
 		recordsApproximate: records.recordsApproximate,
 		searches: searches.searches,
+		days: searches.days,
 		error: error || null
 	};
 }

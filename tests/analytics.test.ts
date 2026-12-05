@@ -16,7 +16,17 @@ function withAnalytics(indexes = [{ collection: "articles", indexName: "articles
       indexes,
     },
     fetchImpl: async (url) => {
-      if (url.includes("analytics.de.algolia.com")) return Response.json({ count: 4, dates: [] });
+      if (url.includes("analytics.de.algolia.com")) {
+        return Response.json({
+          count: 4,
+          dates: [
+            { date: "2026-12-05", count: 3, analyticsApiKey: ANALYTICS_KEY },
+            { date: "2026-12-04", count: 1 },
+            { date: "not-a-day", count: 9 },
+            { date: "2026-12-03", count: -1 },
+          ],
+        });
+      }
       return Response.json({ nbHits: 38, exhaustive: { nbHits: true } });
     },
   });
@@ -62,6 +72,10 @@ describe("analytics", () => {
           records: 38,
           recordsApproximate: false,
           searches: 4,
+          days: [
+            { date: "2026-12-04", count: 1 },
+            { date: "2026-12-05", count: 3 },
+          ],
           error: null,
         },
       ],

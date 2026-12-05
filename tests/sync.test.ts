@@ -6,15 +6,15 @@ import type { SyncStatus } from "../src/sync-types.js";
 import { APP_ID, ENTRY_ID, QUERY_KEY, WRITE_KEY, entry, harness, route } from "./helpers.js";
 
 function syncRoute(name: "sync-status" | "sync-start" | "sync-stop") {
-  const handler = createPlugin().routes[name]?.handler;
+  const handler = createPlugin({ queue: "ALGOLIA_SYNC" }).routes[name]?.handler;
   if (!handler) throw new Error(`missing ${name}`);
   return handler;
 }
 
 describe("background sync", () => {
   it("registers the sync page and a server status route", () => {
-    const plugin = createPlugin();
-    expect(emdashAlgolia().adminEntry).toBe("emdash-algolia/admin");
+    const plugin = createPlugin({ queue: "ALGOLIA_SYNC" });
+    expect(emdashAlgolia({ queue: "ALGOLIA_SYNC" }).adminEntry).toBe("emdash-algolia/admin");
     expect(plugin.admin.entry).toBe("emdash-algolia/admin");
     expect(plugin.admin.pages?.map((page) => page.path)).toEqual(["/settings", "/sync", "/analytics"]);
     expect(plugin.admin.pages?.every((page) => page.group === "Algolia")).toBe(true);

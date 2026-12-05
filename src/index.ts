@@ -13,10 +13,14 @@ import {
 } from "./constants.js";
 import { createHooks } from "./indexing.js";
 import { handlePresence } from "./presence.js";
+import { configureQueue, requireQueueName, type AlgoliaPluginOptions } from "./queue.js";
 import { handleReconcile } from "./reconcile.js";
 import { continueSync, handleSyncStart, handleSyncStatus, handleSyncStop } from "./sync-job.js";
 
-export function emdashAlgolia(): PluginDescriptor {
+export type { AlgoliaPluginOptions } from "./queue.js";
+
+export function emdashAlgolia(options: AlgoliaPluginOptions): PluginDescriptor<AlgoliaPluginOptions> {
+  const queue = requireQueueName(options);
   return {
     id: PLUGIN_ID,
     version: PLUGIN_VERSION,
@@ -25,10 +29,12 @@ export function emdashAlgolia(): PluginDescriptor {
     adminEntry: ADMIN_ENTRY,
     displayName: "Algolia",
     description: "Sync published entries to Algolia and search them from server code.",
+    options: { queue },
   };
 }
 
-export function createPlugin() {
+export function createPlugin(options: AlgoliaPluginOptions) {
+  configureQueue(requireQueueName(options));
   return definePlugin({
     id: PLUGIN_ID,
     version: PLUGIN_VERSION,

@@ -9,7 +9,7 @@ async function runHook(
   env: ReturnType<typeof harness>,
   event: { collection: string; content?: ReturnType<typeof entry>; id?: string; permanent?: boolean },
 ) {
-  const plugin = createPlugin();
+  const plugin = createPlugin({ queue: "ALGOLIA_SYNC" });
   const hook = plugin.hooks[name];
   if (!hook) throw new Error(`missing ${name}`);
   const payload =
@@ -21,7 +21,7 @@ async function runHook(
 
 describe("indexing hooks", () => {
   it("declares read access and an operator-supplied Algolia host", () => {
-    const plugin = createPlugin();
+    const plugin = createPlugin({ queue: "ALGOLIA_SYNC" });
     expect(plugin.capabilities).toEqual(
       expect.arrayContaining(["content:read", "schema:read", "network:request:unrestricted"]),
     );

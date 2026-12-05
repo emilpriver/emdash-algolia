@@ -1,4 +1,7 @@
 import { PluginDescriptor } from "emdash";
-export declare function emdashAlgolia(): PluginDescriptor;
-export declare function createPlugin(): import("emdash").ResolvedPlugin<import("emdash").PluginStorageConfig>;
-export { createPlugin as default };
+interface AlgoliaPluginOptions {
+  queue: string;
+}
+export declare function emdashAlgolia(options: AlgoliaPluginOptions): PluginDescriptor<AlgoliaPluginOptions>;
+export declare function createPlugin(options: AlgoliaPluginOptions): import("emdash").ResolvedPlugin<import("emdash").PluginStorageConfig>;
+export { type AlgoliaPluginOptions, createPlugin as default };

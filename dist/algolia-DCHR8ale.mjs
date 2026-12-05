@@ -177,29 +177,6 @@ async function applySettings(store, collections, values) {
 		message: "Settings saved."
 	};
 }
-// src/constants.ts
-const PLUGIN_ID = "emdash-algolia";
-const PLUGIN_VERSION = "0.1.0";
-const ENTRYPOINT = "emdash-algolia";
-const SETTINGS_PAGE = "/settings";
-const SYNC_PAGE = "/sync";
-const ANALYTICS_PAGE = "/analytics";
-const SYNC_STATE_KEY = "state:sync";
-const SYNC_HISTORY_KEY = "state:sync:history";
-const SYNC_LOCK_KEY = "state:sync:lock";
-const SYNC_TASK = "sync";
-const SYNC_CONTINUE_A = "sync-a";
-const SYNC_CONTINUE_B = "sync-b";
-const SYNC_BUDGET_MS = 12e3;
-const SYNC_START_BUDGET_MS = 3e3;
-const SYNC_LOCK_MS = 2e4;
-const ADMIN_ENTRY = "emdash-algolia/admin";
-const SYNC_TIMEOUT_MS = 15e3;
-const TEXT_FIELD_TYPES = /* @__PURE__ */ new Set([
-	"string",
-	"text",
-	"portableText"
-]);
 // src/algolia.ts
 const RETRIEVED = [
 	"objectID",
@@ -355,4 +332,4 @@ async function runSearch(config, input, fetchImpl) {
 		nbPages: count(body.nbPages, hits.length > 0 ? 1 : 0)
 	};
 }
-export { isObjectId as A, configFromSettings as C, snapshotFromSettings as D, searchConfigFromSettings as E, redact as M, syncActionId as N, indexActionId as O, truncate as P, applySettings as S, readSettings as T, SYNC_START_BUDGET_MS as _, ANALYTICS_PAGE as a, SYNC_TIMEOUT_MS as b, PLUGIN_VERSION as c, SYNC_CONTINUE_A as d, SYNC_CONTINUE_B as f, SYNC_PAGE as g, SYNC_LOCK_MS as h, ADMIN_ENTRY as i, isRecord as j, isCollectionSlug as k, SETTINGS_PAGE as l, SYNC_LOCK_KEY as m, normalizeSearchQuery as n, ENTRYPOINT as o, SYNC_HISTORY_KEY as p, runSearch as r, PLUGIN_ID as s, createAlgoliaClient as t, SYNC_BUDGET_MS as u, SYNC_STATE_KEY as v, normalizeIndexRows as w, TEXT_FIELD_TYPES as x, SYNC_TASK as y };
+export { configFromSettings as a, searchConfigFromSettings as c, isCollectionSlug as d, isObjectId as f, truncate as g, syncActionId as h, applySettings as i, snapshotFromSettings as l, redact as m, normalizeSearchQuery as n, normalizeIndexRows as o, isRecord as p, runSearch as r, readSettings as s, createAlgoliaClient as t, indexActionId as u };

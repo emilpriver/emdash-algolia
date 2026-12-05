@@ -28,7 +28,7 @@ describe("entry presence", () => {
     expect(serialized).not.toContain("Secret title");
     expect(serialized).not.toContain(QUERY_KEY);
     expect(serialized).not.toContain(WRITE_KEY);
-    expect(createPlugin().routes.presence?.permission).toBe("content:read");
+    expect(createPlugin({ queue: "ALGOLIA_SYNC" }).routes.presence?.permission).toBe("content:read");
   });
 
   it("treats a missing object as absent", async () => {

@@ -1,5 +1,6 @@
 import { definePlugin, extractSearchableFields } from "emdash";
-import { A as isObjectId, C as configFromSettings, D as snapshotFromSettings, E as searchConfigFromSettings, M as redact, N as syncActionId, O as indexActionId, P as truncate, S as applySettings, T as readSettings, _ as SYNC_START_BUDGET_MS, a as ANALYTICS_PAGE, b as SYNC_TIMEOUT_MS, c as PLUGIN_VERSION, d as SYNC_CONTINUE_A, f as SYNC_CONTINUE_B, g as SYNC_PAGE, i as ADMIN_ENTRY, j as isRecord, k as isCollectionSlug, m as SYNC_LOCK_KEY, o as ENTRYPOINT, p as SYNC_HISTORY_KEY, r as runSearch, s as PLUGIN_ID, t as createAlgoliaClient, u as SYNC_BUDGET_MS, v as SYNC_STATE_KEY, w as normalizeIndexRows, x as TEXT_FIELD_TYPES, y as SYNC_TASK } from "./algolia-DFFx8E3R.mjs";
+import { a as configFromSettings, c as searchConfigFromSettings, d as isCollectionSlug, f as isObjectId, g as truncate, h as syncActionId, i as applySettings, l as snapshotFromSettings, m as redact, o as normalizeIndexRows, p as isRecord, r as runSearch, s as readSettings, t as createAlgoliaClient, u as indexActionId } from "./algolia-DCHR8ale.mjs";
+import { _ as SYNC_TIMEOUT_MS, a as PLUGIN_VERSION, c as SYNC_CONTINUE_A, d as SYNC_LOCK_KEY, g as SYNC_TASK, h as SYNC_STATE_KEY, i as PLUGIN_ID, l as SYNC_CONTINUE_B, m as SYNC_START_BUDGET_MS, n as ANALYTICS_PAGE, p as SYNC_PAGE, r as ENTRYPOINT, s as SYNC_BUDGET_MS, t as ADMIN_ENTRY, u as SYNC_HISTORY_KEY, v as TEXT_FIELD_TYPES } from "./constants-D4oL4LCn.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.2.7_date-fns@4.4.0_react-do_6b0c2c2b5d21151d2a8f30b64c9c1452/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
 function header(text, opts) {
@@ -343,15 +344,35 @@ const elements = {
 };
 new TextEncoder();
 // src/queue.ts
-const INDEX_QUEUE_KEY = "EMDASH_ALGOLIA_QUEUE";
-function readIndexQueue() {
-	const value = globalThis[INDEX_QUEUE_KEY];
+let bindingName = null;
+function requireQueueName(options) {
+	const queue = options?.queue;
+	if (typeof queue !== "string" || queue.trim() === "") throw new Error("emdashAlgolia requires a queue name");
+	return queue.trim();
+}
+function configureQueue(name) {
+	bindingName = name;
+}
+async function loadEnv() {
+	try {
+		const { env } = await import("./queue-env.mjs");
+		if (!env || typeof env !== "object") return null;
+		return env;
+	} catch {
+		return null;
+	}
+}
+async function readIndexQueue() {
+	if (!bindingName) return null;
+	const env = await loadEnv();
+	if (!env) return null;
+	const value = env[bindingName];
 	if (!value || typeof value !== "object") return null;
 	if (typeof value.sendBatch !== "function") return null;
 	return value;
 }
 async function sendIndexMessage(message) {
-	const queue = readIndexQueue();
+	const queue = await readIndexQueue();
 	if (!queue) return "absent";
 	await queue.sendBatch([{ body: message }]);
 	return "sent";
@@ -480,7 +501,7 @@ function savedContentForIndex(content) {
 	return published;
 }
 async function handOff(ctx, collection, ids, runId, chunkId) {
-	if (!readIndexQueue()) return false;
+	if (!await readIndexQueue()) return false;
 	if (!ids.every((id) => isObjectId(id))) return false;
 	if (!normalizeIndexRows(await ctx.settings.get("indexes")).some((row) => row.collection === collection && row.enabled)) return false;
 	try {
@@ -1570,7 +1591,7 @@ async function startSync(ctx) {
 		await writeJob(ctx, freshJob("failed", reason));
 		return loadOverview(ctx);
 	}
-	await writeJob(ctx, freshJob("running", "Sync is running.", readIndexQueue() ? "queue" : "direct"));
+	await writeJob(ctx, freshJob("running", "Sync is running.", await readIndexQueue() ? "queue" : "direct"));
 	await resume(ctx, SYNC_START_BUDGET_MS, null);
 	return loadOverview(ctx);
 }
@@ -1640,7 +1661,8 @@ async function handleReconcile(ctx) {
 	}
 }
 // src/index.ts
-function emdashAlgolia() {
+function emdashAlgolia(options) {
+	const queue = requireQueueName(options);
 	return {
 		id: PLUGIN_ID,
 		version: PLUGIN_VERSION,
@@ -1648,10 +1670,12 @@ function emdashAlgolia() {
 		entrypoint: ENTRYPOINT,
 		adminEntry: ADMIN_ENTRY,
 		displayName: "Algolia",
-		description: "Sync published entries to Algolia and search them from server code."
+		description: "Sync published entries to Algolia and search them from server code.",
+		options: { queue }
 	};
 }
-function createPlugin() {
+function createPlugin(options) {
+	configureQueue(requireQueueName(options));
 	return definePlugin({
 		id: PLUGIN_ID,
 		version: PLUGIN_VERSION,

@@ -6,7 +6,7 @@ import { createPlugin } from "../src/index.js";
 import { WRITE_KEY, APP_ID, QUERY_KEY, harness, route } from "./helpers.js";
 
 function pluginRoute() {
-  const plugin = createPlugin();
+  const plugin = createPlugin({ queue: "ALGOLIA_SYNC" });
   const handler = plugin.routes.admin?.handler;
   if (!handler) throw new Error("missing admin route");
   return handler;

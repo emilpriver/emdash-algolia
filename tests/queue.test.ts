@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createPlugin } from "../src/index.js";
-import { INDEX_QUEUE_KEY, type IndexMessage } from "../src/queue.js";
+import { createPlugin, emdashAlgolia } from "../src/index.js";
+import { configureQueue, type IndexMessage } from "../src/queue.js";
 import { handleReconcile } from "../src/reconcile.js";
 import { handleSyncStatus, startSync, stopSync } from "../src/sync-job.js";
 import { APP_ID, ENTRY_ID, WRITE_KEY, entry, harness, route } from "./helpers.js";
 
+const QUEUE = "ALGOLIA_SYNC";
 const SECOND_ID = "01HCONTENTID00000000000001";
+const { env } = vi.hoisted(() => ({ env: {} as Record<string, unknown> }));
+
+vi.mock("../src/queue-env.js", () => ({ env }));
 
 function useQueue(sendBatch?: IndexQueueSend): IndexMessage[] {
   const bodies: IndexMessage[] = [];
@@ -16,7 +20,8 @@ function useQueue(sendBatch?: IndexQueueSend): IndexMessage[] {
       for (const message of messages) bodies.push(message.body);
     },
   };
-  (globalThis as Record<string, unknown>)[INDEX_QUEUE_KEY] = queue;
+  configureQueue(QUEUE);
+  env[QUEUE] = queue;
   return bodies;
 }
 
@@ -27,7 +32,7 @@ async function runHook(
   env: ReturnType<typeof harness>,
   event: { collection: string; content?: ReturnType<typeof entry>; id?: string; permanent?: boolean },
 ) {
-  const hook = createPlugin().hooks[name];
+  const hook = createPlugin({ queue: QUEUE }).hooks[name];
   if (!hook) throw new Error(`missing ${name}`);
   const payload =
     name === "content:afterDelete"
@@ -56,13 +61,18 @@ function seedRun(env: ReturnType<typeof harness>, enqueued: number) {
 }
 
 afterEach(() => {
-  delete (globalThis as Record<string, unknown>)[INDEX_QUEUE_KEY];
+  delete env[QUEUE];
   vi.useRealTimers();
 });
 
 describe("queue sync", () => {
+  it("requires a queue name", () => {
+    expect(() => emdashAlgolia({ queue: "  " })).toThrow(/queue name/);
+    expect(emdashAlgolia({ queue: " ALGOLIA_SYNC " }).options).toEqual({ queue: "ALGOLIA_SYNC" });
+  });
+
   it("keeps the reconcile route private to plugin managers", () => {
-    expect(createPlugin().routes.reconcile?.permission).toBe("plugins:manage");
+    expect(createPlugin({ queue: QUEUE }).routes.reconcile?.permission).toBe("plugins:manage");
   });
 
   it("sends a published entry to the queue instead of writing Algolia", async () => {

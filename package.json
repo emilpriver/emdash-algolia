@@ -19,6 +19,10 @@
     "./admin": {
       "types": "./dist/admin.d.mts",
       "import": "./dist/admin.mjs"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.mts",
+      "import": "./dist/worker.mjs"
     }
   },
   "files": ["dist"],

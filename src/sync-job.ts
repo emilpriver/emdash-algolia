@@ -540,7 +540,7 @@ export async function startSync(ctx: PluginContext): Promise<SyncStatus> {
     await writeJob(ctx, freshJob("failed", reason));
     return loadOverview(ctx);
   }
-  const mode = readIndexQueue() ? "queue" : "direct";
+  const mode = (await readIndexQueue()) ? "queue" : "direct";
   await writeJob(ctx, freshJob("running", "Sync is running.", mode));
   await resume(ctx, SYNC_START_BUDGET_MS, null);
   return loadOverview(ctx);

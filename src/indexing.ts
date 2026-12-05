@@ -166,7 +166,7 @@ async function handOff(
   runId: string | null,
   chunkId: string,
 ): Promise<boolean> {
-  if (!readIndexQueue()) return false;
+  if (!(await readIndexQueue())) return false;
   if (!ids.every((id) => isObjectId(id))) return false;
   const indexes = normalizeIndexRows(await ctx.settings.get("indexes"));
   if (!indexes.some((row) => row.collection === collection && row.enabled)) return false;

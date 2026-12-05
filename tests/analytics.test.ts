@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+
+import { ANALYTICS_KEY_REQUIRED, handleAnalytics } from "../src/analytics.js";
+import { APP_ID, QUERY_KEY, WRITE_KEY, harness, route } from "./helpers.js";
+
+const ANALYTICS_KEY = "analytics-key-test-value";
+
+function withAnalytics(indexes = [{ collection: "articles", indexName: "articles_prod", enabled: true }]) {
+  return harness({
+    settings: {
+      appId: APP_ID,
+      writeApiKey: WRITE_KEY,
+      queryApiKey: QUERY_KEY,
+      analyticsApiKey: ANALYTICS_KEY,
+      analyticsRegion: "de",
+      indexes,
+    },
+    fetchImpl: async (url) => {
+      if (url.includes("analytics.de.algolia.com")) return Response.json({ count: 4, dates: [] });
+      return Response.json({ nbHits: 38, exhaustive: { nbHits: true } });
+    },
+  });
+}
+
+describe("analytics", () => {
+  it("asks for an analytics key and does not call Algolia when the key is missing", async () => {
+    const env = harness();
+    const status = await handleAnalytics(route(env.ctx, {}));
+    expect(status).toEqual({
+      configured: false,
+      message: ANALYTICS_KEY_REQUIRED,
+      region: null,
+      indexes: [],
+    });
+    expect(env.calls).toEqual([]);
+  });
+
+  it("reads record and search counts without returning keys", async () => {
+    const env = withAnalytics();
+    const status = await handleAnalytics(route(env.ctx, {}));
+    const queryCall = env.calls.find((call) => call.url.endsWith("/query"));
+    const analyticsCall = env.calls.find((call) => call.url.includes("analytics.de.algolia.com"));
+    expect(queryCall?.url).toBe(`https://${APP_ID}.algolia.net/1/indexes/articles_prod/query`);
+    expect(JSON.parse(String(queryCall?.init?.body))).toMatchObject({
+      query: "",
+      hitsPerPage: 0,
+      analytics: false,
+    });
+    expect(new Headers(queryCall?.init?.headers).get("x-algolia-api-key")).toBe(QUERY_KEY);
+    expect(analyticsCall?.url).toBe(
+      "https://analytics.de.algolia.com/2/searches/count?index=articles_prod",
+    );
+    expect(new Headers(analyticsCall?.init?.headers).get("x-algolia-api-key")).toBe(ANALYTICS_KEY);
+    expect(status).toEqual({
+      configured: true,
+      message: null,
+      region: "de",
+      indexes: [
+        {
+          indexName: "articles_prod",
+          collections: ["articles"],
+          records: 38,
+          recordsApproximate: false,
+          searches: 4,
+          error: null,
+        },
+      ],
+    });
+    const serialized = JSON.stringify(status);
+    expect(serialized).not.toContain(ANALYTICS_KEY);
+    expect(serialized).not.toContain(QUERY_KEY);
+    expect(serialized).not.toContain(WRITE_KEY);
+  });
+
+  it("counts a shared index once", async () => {
+    const env = withAnalytics([
+      { collection: "articles", indexName: "posts", enabled: true },
+      { collection: "pages", indexName: "posts", enabled: true },
+    ]);
+    const status = await handleAnalytics(route(env.ctx, {}));
+    expect(status.indexes).toEqual([
+      expect.objectContaining({ indexName: "posts", collections: ["articles", "pages"], records: 38, searches: 4 }),
+    ]);
+    expect(env.calls.filter((call) => call.url.includes("analytics."))).toHaveLength(1);
+    expect(env.calls.filter((call) => call.url.endsWith("/query"))).toHaveLength(1);
+  });
+});

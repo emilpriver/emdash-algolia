@@ -20,7 +20,8 @@ describe("admin settings", () => {
     expect(serialized).not.toContain(WRITE_KEY);
     expect(serialized).not.toContain(QUERY_KEY);
     expect(serialized).toContain('"has_value":true');
-    expect(validateBlockResponse(response, { pluginPagePaths: ["/settings", "/sync"] }).valid).toBe(true);
+    expect(validateBlockResponse(response, { pluginPagePaths: ["/settings", "/sync", "/analytics"] }).valid).toBe(true);
+    expect(serialized).toContain("Open analytics");
     expect(JSON.stringify(response)).toContain("Open sync");
     expect(JSON.stringify(response)).not.toContain("Reindex published entries");
   });
@@ -45,11 +46,45 @@ describe("admin settings", () => {
     expect(env.store.sets).not.toContain("writeApiKey");
     expect(env.store.sets).not.toContain("queryApiKey");
     expect(env.store.values.get("writeApiKey")).toBe(WRITE_KEY);
+    expect(env.store.sets).not.toContain("analyticsApiKey");
     expect(env.store.values.get("indexes")).toEqual([
       { collection: "articles", indexName: "articles_prod", enabled: true },
       { collection: "pages", indexName: "", enabled: false },
     ]);
     expect(JSON.stringify(response)).not.toContain(WRITE_KEY);
+  });
+
+  it("keeps a saved analytics key when the field is empty", async () => {
+    const env = harness({
+      settings: {
+        appId: APP_ID,
+        writeApiKey: WRITE_KEY,
+        queryApiKey: QUERY_KEY,
+        analyticsApiKey: "analytics-key-test-value",
+        analyticsRegion: "de",
+        indexes: [],
+      },
+    });
+    const response = await pluginRoute()(
+      route(env.ctx, {
+        type: "form_submit",
+        action_id: "save",
+        values: {
+          app_id: APP_ID,
+          write_api_key: "",
+          query_api_key: "",
+          analytics_api_key: "  ",
+          analytics_region: "us",
+          sync_articles: true,
+          index_articles: "articles_prod",
+          sync_pages: false,
+          index_pages: "",
+        },
+      }),
+    );
+    expect(env.store.values.get("analyticsApiKey")).toBe("analytics-key-test-value");
+    expect(env.store.values.get("analyticsRegion")).toBe("us");
+    expect(JSON.stringify(response)).not.toContain("analytics-key-test-value");
   });
 
   it("reports a missing encryption key and does not store the index map", async () => {

@@ -75,20 +75,26 @@ function snapshotFromSettings(values) {
 		appId: isAppId(appId) ? appId : "",
 		writeKeySet: typeof values.writeApiKey === "string" && values.writeApiKey.length > 0,
 		queryKeySet: typeof values.queryApiKey === "string" && values.queryApiKey.length > 0,
+		analyticsKeySet: typeof values.analyticsApiKey === "string" && values.analyticsApiKey.length > 0,
+		analyticsRegion: values.analyticsRegion === "de" ? "de" : "us",
 		indexes: normalizeIndexRows(values.indexes)
 	};
 }
 async function readSettings(store) {
-	const [appId, writeApiKey, queryApiKey, indexes] = await Promise.all([
+	const [appId, writeApiKey, queryApiKey, analyticsApiKey, analyticsRegion, indexes] = await Promise.all([
 		store.get("appId"),
 		store.get("writeApiKey"),
 		store.get("queryApiKey"),
+		store.get("analyticsApiKey"),
+		store.get("analyticsRegion"),
 		store.get("indexes")
 	]);
 	return {
 		appId: appId ?? void 0,
 		writeApiKey: writeApiKey ?? void 0,
 		queryApiKey: queryApiKey ?? void 0,
+		analyticsApiKey: analyticsApiKey ?? void 0,
+		analyticsRegion: analyticsRegion ?? void 0,
 		indexes: indexes ?? void 0
 	};
 }
@@ -109,7 +115,8 @@ async function applySettings(store, collections, values) {
 	};
 	const writeApiKey = submittedSecret(values.write_api_key);
 	const queryApiKey = submittedSecret(values.query_api_key);
-	if (writeApiKey && writeApiKey.length > SECRET_LIMIT || queryApiKey && queryApiKey.length > SECRET_LIMIT) return {
+	const analyticsApiKey = submittedSecret(values.analytics_api_key);
+	if (writeApiKey && writeApiKey.length > SECRET_LIMIT || queryApiKey && queryApiKey.length > SECRET_LIMIT || analyticsApiKey && analyticsApiKey.length > SECRET_LIMIT) return {
 		ok: false,
 		message: "API keys must be 256 characters or fewer."
 	};
@@ -149,6 +156,8 @@ async function applySettings(store, collections, values) {
 	try {
 		if (writeApiKey) await store.set("writeApiKey", writeApiKey);
 		if (queryApiKey) await store.set("queryApiKey", queryApiKey);
+		if (analyticsApiKey) await store.set("analyticsApiKey", analyticsApiKey);
+		if (values.analytics_region === "us" || values.analytics_region === "de") await store.set("analyticsRegion", values.analytics_region);
 	} catch (error) {
 		if (error instanceof PluginSettingEncryptionError) return {
 			ok: false,
@@ -174,6 +183,7 @@ const PLUGIN_VERSION = "0.1.0";
 const ENTRYPOINT = "emdash-algolia";
 const SETTINGS_PAGE = "/settings";
 const SYNC_PAGE = "/sync";
+const ANALYTICS_PAGE = "/analytics";
 const SYNC_STATE_KEY = "state:sync";
 const SYNC_HISTORY_KEY = "state:sync:history";
 const SYNC_LOCK_KEY = "state:sync:lock";
@@ -315,4 +325,4 @@ async function runSearch(config, input, fetchImpl) {
 		nbPages: count(body.nbPages, hits.length > 0 ? 1 : 0)
 	};
 }
-export { syncActionId as A, normalizeIndexRows as C, indexActionId as D, snapshotFromSettings as E, isObjectId as O, configFromSettings as S, searchConfigFromSettings as T, SYNC_STATE_KEY as _, ENTRYPOINT as a, TEXT_FIELD_TYPES as b, SETTINGS_PAGE as c, SYNC_CONTINUE_B as d, SYNC_HISTORY_KEY as f, SYNC_START_BUDGET_MS as g, SYNC_PAGE as h, ADMIN_ENTRY as i, truncate as j, isRecord as k, SYNC_BUDGET_MS as l, SYNC_LOCK_MS as m, normalizeSearchQuery as n, PLUGIN_ID as o, SYNC_LOCK_KEY as p, runSearch as r, PLUGIN_VERSION as s, createAlgoliaClient as t, SYNC_CONTINUE_A as u, SYNC_TASK as v, readSettings as w, applySettings as x, SYNC_TIMEOUT_MS as y };
+export { isRecord as A, configFromSettings as C, snapshotFromSettings as D, searchConfigFromSettings as E, syncActionId as M, truncate as N, indexActionId as O, applySettings as S, readSettings as T, SYNC_START_BUDGET_MS as _, ANALYTICS_PAGE as a, SYNC_TIMEOUT_MS as b, PLUGIN_VERSION as c, SYNC_CONTINUE_A as d, SYNC_CONTINUE_B as f, SYNC_PAGE as g, SYNC_LOCK_MS as h, ADMIN_ENTRY as i, redact as j, isObjectId as k, SETTINGS_PAGE as l, SYNC_LOCK_KEY as m, normalizeSearchQuery as n, ENTRYPOINT as o, SYNC_HISTORY_KEY as p, runSearch as r, PLUGIN_ID as s, createAlgoliaClient as t, SYNC_BUDGET_MS as u, SYNC_STATE_KEY as v, normalizeIndexRows as w, TEXT_FIELD_TYPES as x, SYNC_TASK as y };

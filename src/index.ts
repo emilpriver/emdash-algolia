@@ -1,7 +1,16 @@
 import { definePlugin, type PluginDescriptor } from "emdash";
 
 import { handleAdmin } from "./admin.js";
-import { ADMIN_ENTRY, ENTRYPOINT, PLUGIN_ID, PLUGIN_VERSION, SYNC_PAGE, SYNC_TIMEOUT_MS } from "./constants.js";
+import { handleAnalytics } from "./analytics.js";
+import {
+  ADMIN_ENTRY,
+  ANALYTICS_PAGE,
+  ENTRYPOINT,
+  PLUGIN_ID,
+  PLUGIN_VERSION,
+  SYNC_PAGE,
+  SYNC_TIMEOUT_MS,
+} from "./constants.js";
 import { createHooks } from "./indexing.js";
 import { continueSync, handleSyncStart, handleSyncStatus, handleSyncStop } from "./sync-job.js";
 
@@ -47,12 +56,16 @@ export function createPlugin() {
       "sync-stop": {
         handler: handleSyncStop,
       },
+      analytics: {
+        handler: handleAnalytics,
+      },
     },
     admin: {
       entry: ADMIN_ENTRY,
       pages: [
         { path: "/settings", label: "Settings", icon: "magnifying-glass", group: "Algolia" },
         { path: SYNC_PAGE, label: "Sync", icon: "arrows-clockwise", group: "Algolia" },
+        { path: ANALYTICS_PAGE, label: "Analytics", icon: "chart-bar", group: "Algolia" },
       ],
       settingsSchema: {
         appId: {
@@ -69,6 +82,16 @@ export function createPlugin() {
           type: "secret",
           label: "Query API key",
           description: "Used on the server to search. Never sent to the browser.",
+        },
+        analyticsApiKey: {
+          type: "secret",
+          label: "Analytics API key",
+          description: "Used on the server to read search stats. Needs the analytics permission. Never sent to the browser.",
+        },
+        analyticsRegion: {
+          type: "string",
+          label: "Analytics region",
+          description: "us or de. This is the region shown under Infrastructure, Analytics in the Algolia dashboard.",
         },
       },
     },

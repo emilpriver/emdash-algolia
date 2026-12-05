@@ -21,10 +21,14 @@ export interface AlgoliaConfig {
   indexes: IndexRow[];
 }
 
+export type AnalyticsRegion = "us" | "de";
+
 export interface SettingsSnapshot {
   appId: string;
   writeKeySet: boolean;
   queryKeySet: boolean;
+  analyticsKeySet: boolean;
+  analyticsRegion: AnalyticsRegion;
   indexes: IndexRow[];
 }
 
@@ -81,21 +85,27 @@ export function snapshotFromSettings(values: Record<string, unknown>): SettingsS
     appId: isAppId(appId) ? appId : "",
     writeKeySet: typeof values.writeApiKey === "string" && values.writeApiKey.length > 0,
     queryKeySet: typeof values.queryApiKey === "string" && values.queryApiKey.length > 0,
+    analyticsKeySet: typeof values.analyticsApiKey === "string" && values.analyticsApiKey.length > 0,
+    analyticsRegion: values.analyticsRegion === "de" ? "de" : "us",
     indexes: normalizeIndexRows(values.indexes),
   };
 }
 
 export async function readSettings(store: SettingsStore): Promise<Record<string, unknown>> {
-  const [appId, writeApiKey, queryApiKey, indexes] = await Promise.all([
+  const [appId, writeApiKey, queryApiKey, analyticsApiKey, analyticsRegion, indexes] = await Promise.all([
     store.get("appId"),
     store.get("writeApiKey"),
     store.get("queryApiKey"),
+    store.get("analyticsApiKey"),
+    store.get("analyticsRegion"),
     store.get("indexes"),
   ]);
   return {
     appId: appId ?? undefined,
     writeApiKey: writeApiKey ?? undefined,
     queryApiKey: queryApiKey ?? undefined,
+    analyticsApiKey: analyticsApiKey ?? undefined,
+    analyticsRegion: analyticsRegion ?? undefined,
     indexes: indexes ?? undefined,
   };
 }
@@ -124,9 +134,11 @@ export async function applySettings(
 
   const writeApiKey = submittedSecret(values.write_api_key);
   const queryApiKey = submittedSecret(values.query_api_key);
+  const analyticsApiKey = submittedSecret(values.analytics_api_key);
   if (
     (writeApiKey && writeApiKey.length > SECRET_LIMIT) ||
-    (queryApiKey && queryApiKey.length > SECRET_LIMIT)
+    (queryApiKey && queryApiKey.length > SECRET_LIMIT) ||
+    (analyticsApiKey && analyticsApiKey.length > SECRET_LIMIT)
   ) {
     return { ok: false, message: "API keys must be 256 characters or fewer." };
   }
@@ -164,6 +176,10 @@ export async function applySettings(
   try {
     if (writeApiKey) await store.set("writeApiKey", writeApiKey);
     if (queryApiKey) await store.set("queryApiKey", queryApiKey);
+    if (analyticsApiKey) await store.set("analyticsApiKey", analyticsApiKey);
+    if (values.analytics_region === "us" || values.analytics_region === "de") {
+      await store.set("analyticsRegion", values.analytics_region);
+    }
   } catch (error) {
     if (error instanceof PluginSettingEncryptionError) {
       return {

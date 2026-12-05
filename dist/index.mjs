@@ -1,5 +1,5 @@
 import { definePlugin, extractSearchableFields } from "emdash";
-import { A as syncActionId, C as normalizeIndexRows, D as indexActionId, E as snapshotFromSettings, O as isObjectId, S as configFromSettings, T as searchConfigFromSettings, _ as SYNC_STATE_KEY, a as ENTRYPOINT, b as TEXT_FIELD_TYPES, d as SYNC_CONTINUE_B, f as SYNC_HISTORY_KEY, g as SYNC_START_BUDGET_MS, h as SYNC_PAGE, i as ADMIN_ENTRY, j as truncate, k as isRecord, l as SYNC_BUDGET_MS, o as PLUGIN_ID, p as SYNC_LOCK_KEY, r as runSearch, s as PLUGIN_VERSION, t as createAlgoliaClient, u as SYNC_CONTINUE_A, v as SYNC_TASK, w as readSettings, x as applySettings, y as SYNC_TIMEOUT_MS } from "./algolia-C7gy0-ML.mjs";
+import { A as isRecord, C as configFromSettings, D as snapshotFromSettings, E as searchConfigFromSettings, M as syncActionId, N as truncate, O as indexActionId, S as applySettings, T as readSettings, _ as SYNC_START_BUDGET_MS, a as ANALYTICS_PAGE, b as SYNC_TIMEOUT_MS, c as PLUGIN_VERSION, d as SYNC_CONTINUE_A, f as SYNC_CONTINUE_B, g as SYNC_PAGE, i as ADMIN_ENTRY, j as redact, k as isObjectId, m as SYNC_LOCK_KEY, o as ENTRYPOINT, p as SYNC_HISTORY_KEY, r as runSearch, s as PLUGIN_ID, t as createAlgoliaClient, u as SYNC_BUDGET_MS, v as SYNC_STATE_KEY, w as normalizeIndexRows, x as TEXT_FIELD_TYPES, y as SYNC_TASK } from "./algolia-CV8Q1Id7.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // node_modules/.pnpm/@emdash-cms+blocks@1.7.0_@date-fns+tz@1.5.0_@types+react@19.2.7_date-fns@4.4.0_react-do_6b0c2c2b5d21151d2a8f30b64c9c1452/node_modules/@emdash-cms/blocks/dist/validation-b8QDNuBx.js
 function header(text, opts) {
@@ -652,6 +652,14 @@ function renderPage(snapshot, collections, hits) {
 		}),
 		elements.secretInput("write_api_key", "Write API key", { hasValue: snapshot.writeKeySet }),
 		elements.secretInput("query_api_key", "Query API key", { hasValue: snapshot.queryKeySet }),
+		elements.secretInput("analytics_api_key", "Analytics API key", { hasValue: snapshot.analyticsKeySet }),
+		elements.select("analytics_region", "Analytics region", [{
+			label: "United States",
+			value: "us"
+		}, {
+			label: "Europe",
+			value: "de"
+		}], { initialValue: snapshot.analyticsRegion }),
 		...rows.flatMap((row) => {
 			const label = collections.find((item) => item.slug === row.collection)?.label ?? row.collection;
 			return [elements.toggle(syncActionId(row.collection), `Sync ${label}`, {
@@ -664,27 +672,39 @@ function renderPage(snapshot, collections, hits) {
 		})
 	];
 	const enabled = rows.filter((row) => row.enabled);
-	const clearActions = [...snapshot.writeKeySet ? [elements.button("clear_write_api_key", "Clear write API key", {
-		style: "danger",
-		confirm: {
-			title: "Clear write API key?",
-			text: "Indexing stops until you save a new write key.",
-			confirm: "Clear key",
-			deny: "Cancel",
-			style: "danger"
-		}
-	})] : [], ...snapshot.queryKeySet ? [elements.button("clear_query_api_key", "Clear query API key", {
-		style: "danger",
-		confirm: {
-			title: "Clear query API key?",
-			text: "Server search stops until you save a new query key.",
-			confirm: "Clear key",
-			deny: "Cancel"
-		}
-	})] : []];
+	const clearActions = [
+		...snapshot.writeKeySet ? [elements.button("clear_write_api_key", "Clear write API key", {
+			style: "danger",
+			confirm: {
+				title: "Clear write API key?",
+				text: "Indexing stops until you save a new write key.",
+				confirm: "Clear key",
+				deny: "Cancel",
+				style: "danger"
+			}
+		})] : [],
+		...snapshot.queryKeySet ? [elements.button("clear_query_api_key", "Clear query API key", {
+			style: "danger",
+			confirm: {
+				title: "Clear query API key?",
+				text: "Server search stops until you save a new query key.",
+				confirm: "Clear key",
+				deny: "Cancel"
+			}
+		})] : [],
+		...snapshot.analyticsKeySet ? [elements.button("clear_analytics_api_key", "Clear analytics API key", {
+			style: "danger",
+			confirm: {
+				title: "Clear analytics API key?",
+				text: "The Analytics page stays hidden until you save a new analytics key.",
+				confirm: "Clear key",
+				deny: "Cancel"
+			}
+		})] : []
+	];
 	const response = { blocks: [
 		blocks.header("Algolia"),
-		blocks.context("Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Indexing uses the write key. Search from the site with emdash-algolia/search uses the query key. Both calls stay on the server. Neither key is returned to the browser."),
+		blocks.context("Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Indexing uses the write key. Search from the site with emdash-algolia/search uses the query key. Stats use an Analytics API key with the analytics permission. Every call stays on the server. No key is returned to the browser."),
 		blocks.form({
 			blockId: "settings",
 			fields,
@@ -698,6 +718,10 @@ function renderPage(snapshot, collections, hits) {
 		blocks.section("Sync sends published entries in the background. The Sync page lists every run, its status, and progress, including earlier runs.", { accessory: elements.link("Open sync", {
 			kind: "plugin-page",
 			path: SYNC_PAGE
+		}, { appearance: "primary" }) }),
+		blocks.section("Analytics shows the records in each index and the searches Algolia counted over the last 8 days.", { accessory: elements.link("Open analytics", {
+			kind: "plugin-page",
+			path: ANALYTICS_PAGE
 		}, { appearance: "primary" }) }),
 		blocks.divider(),
 		blocks.header("Test search")
@@ -767,6 +791,10 @@ async function handleAdmin(ctx) {
 		await ctx.settings.delete("queryApiKey");
 		return toast(renderPage(await read(), collections), "Query API key cleared.", "success");
 	}
+	if (interaction.type === "block_action" && interaction.action_id === "clear_analytics_api_key") {
+		await ctx.settings.delete("analyticsApiKey");
+		return toast(renderPage(await read(), collections), "Analytics API key cleared.", "success");
+	}
 	if (interaction.type === "form_submit" && interaction.action_id === "test_search") {
 		const collection = interaction.values.test_collection;
 		const query = interaction.values.test_query;
@@ -788,6 +816,153 @@ async function handleAdmin(ctx) {
 		}
 	}
 	return renderPage(await read(), collections);
+}
+// src/analytics.ts
+const ANALYTICS_KEY_REQUIRED = "An Analytics API key is required to see stats. Save one in Settings.";
+function fetchFrom(ctx) {
+	if (!ctx.http) return null;
+	return (url, init) => ctx.http.fetch(url, init);
+}
+function distinctIndexes(rows) {
+	const grouped = /* @__PURE__ */ new Map();
+	for (const row of rows) {
+		if (!row.enabled || !row.indexName) continue;
+		const collections = grouped.get(row.indexName) ?? [];
+		collections.push(row.collection);
+		grouped.set(row.indexName, collections);
+	}
+	return [...grouped.entries()].map(([indexName, collections]) => ({
+		indexName,
+		collections
+	}));
+}
+function failure(error) {
+	return error instanceof AlgoliaRequestError ? error.message : "Algolia stats could not be loaded.";
+}
+async function readJson(response, apiKey) {
+	if (response.status >= 300 && response.status < 400) {
+		await response.arrayBuffer().catch(() => void 0);
+		throw new AlgoliaRequestError(response.status, `Algolia responded with HTTP ${response.status}.`);
+	}
+	if (!response.ok) {
+		const body = redact(await response.text(), apiKey).slice(0, 180);
+		throw new AlgoliaRequestError(response.status, body ? `Algolia responded with HTTP ${response.status}: ${body}` : `Algolia responded with HTTP ${response.status}.`);
+	}
+	return response.json();
+}
+function countOf(value) {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+async function recordCount(appId, queryKey, indexName, fetchImpl) {
+	try {
+		const payload = await createAlgoliaClient(appId, queryKey, fetchImpl).search(indexName, {
+			query: "",
+			hitsPerPage: 0,
+			analytics: false,
+			attributesToRetrieve: [],
+			attributesToHighlight: []
+		});
+		const body = isRecord(payload) ? payload : {};
+		const records = countOf(body.nbHits);
+		if (records === null) return {
+			records: null,
+			recordsApproximate: false,
+			error: "Algolia did not return a record count."
+		};
+		return {
+			records,
+			recordsApproximate: (isRecord(body.exhaustive) ? body.exhaustive.nbHits : void 0) === false || body.exhaustiveNbHits === false,
+			error: null
+		};
+	} catch (error) {
+		return {
+			records: null,
+			recordsApproximate: false,
+			error: failure(error)
+		};
+	}
+}
+async function searchCount(appId, apiKey, region, indexName, fetchImpl) {
+	try {
+		const payload = await readJson(await fetchImpl(`https://analytics.${region}.algolia.com/2/searches/count?index=${encodeURIComponent(indexName)}`, {
+			method: "GET",
+			redirect: "manual",
+			headers: {
+				accept: "application/json",
+				"x-algolia-application-id": appId,
+				"x-algolia-api-key": apiKey
+			}
+		}), apiKey);
+		const searches = countOf(isRecord(payload) ? payload.count : null);
+		if (searches === null) return {
+			searches: null,
+			error: "Algolia did not return a search count."
+		};
+		return {
+			searches,
+			error: null
+		};
+	} catch (error) {
+		return {
+			searches: null,
+			error: failure(error)
+		};
+	}
+}
+async function loadIndex(appId, analyticsKey, queryKey, region, index, fetchImpl) {
+	const [records, searches] = await Promise.all([queryKey ? recordCount(appId, queryKey, index.indexName, fetchImpl) : Promise.resolve({
+		records: null,
+		recordsApproximate: false,
+		error: "Save a query key to see how many records are in the index."
+	}), searchCount(appId, analyticsKey, region, index.indexName, fetchImpl)]);
+	const error = [records.error, searches.error].filter((item) => item).join(" ");
+	return {
+		indexName: index.indexName,
+		collections: index.collections,
+		records: records.records,
+		recordsApproximate: records.recordsApproximate,
+		searches: searches.searches,
+		error: error || null
+	};
+}
+async function handleAnalytics(ctx) {
+	const stored = await readSettings(ctx.settings);
+	const snapshot = snapshotFromSettings(stored);
+	const analyticsKey = stored.analyticsApiKey;
+	if (!snapshot.analyticsKeySet || typeof analyticsKey !== "string") return {
+		configured: false,
+		message: ANALYTICS_KEY_REQUIRED,
+		region: null,
+		indexes: []
+	};
+	const region = snapshot.analyticsRegion;
+	if (!snapshot.appId) return {
+		configured: true,
+		message: "Save an Application ID before loading stats.",
+		region,
+		indexes: []
+	};
+	const indexes = distinctIndexes(normalizeIndexRows(stored.indexes));
+	if (indexes.length === 0) return {
+		configured: true,
+		message: "Turn on Sync for a collection and save an index name before loading stats.",
+		region,
+		indexes: []
+	};
+	const fetchImpl = fetchFrom(ctx);
+	if (!fetchImpl) return {
+		configured: true,
+		message: "Stats could not be loaded.",
+		region,
+		indexes: []
+	};
+	const queryKey = typeof stored.queryApiKey === "string" ? stored.queryApiKey : "";
+	return {
+		configured: true,
+		message: null,
+		region,
+		indexes: await Promise.all(indexes.map((index) => loadIndex(snapshot.appId, analyticsKey, queryKey, region, index, fetchImpl)))
+	};
 }
 // src/sync-job.ts
 const CONTINUE_NAMES = /* @__PURE__ */ new Set([
@@ -1110,21 +1285,31 @@ function createPlugin() {
 			admin: { handler: handleAdmin },
 			"sync-status": { handler: handleSyncStatus },
 			"sync-start": { handler: handleSyncStart },
-			"sync-stop": { handler: handleSyncStop }
+			"sync-stop": { handler: handleSyncStop },
+			analytics: { handler: handleAnalytics }
 		},
 		admin: {
 			entry: ADMIN_ENTRY,
-			pages: [{
-				path: "/settings",
-				label: "Settings",
-				icon: "magnifying-glass",
-				group: "Algolia"
-			}, {
-				path: SYNC_PAGE,
-				label: "Sync",
-				icon: "arrows-clockwise",
-				group: "Algolia"
-			}],
+			pages: [
+				{
+					path: "/settings",
+					label: "Settings",
+					icon: "magnifying-glass",
+					group: "Algolia"
+				},
+				{
+					path: SYNC_PAGE,
+					label: "Sync",
+					icon: "arrows-clockwise",
+					group: "Algolia"
+				},
+				{
+					path: ANALYTICS_PAGE,
+					label: "Analytics",
+					icon: "chart-bar",
+					group: "Algolia"
+				}
+			],
 			settingsSchema: {
 				appId: {
 					type: "string",
@@ -1140,6 +1325,16 @@ function createPlugin() {
 					type: "secret",
 					label: "Query API key",
 					description: "Used on the server to search. Never sent to the browser."
+				},
+				analyticsApiKey: {
+					type: "secret",
+					label: "Analytics API key",
+					description: "Used on the server to read search stats. Needs the analytics permission. Never sent to the browser."
+				},
+				analyticsRegion: {
+					type: "string",
+					label: "Analytics region",
+					description: "us or de. This is the region shown under Infrastructure, Analytics in the Algolia dashboard."
 				}
 			}
 		}

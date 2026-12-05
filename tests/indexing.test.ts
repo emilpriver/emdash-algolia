@@ -28,6 +28,7 @@ describe("indexing hooks", () => {
     expect(plugin.allowedHosts).toEqual([]);
     expect(plugin.admin.settingsSchema?.writeApiKey.type).toBe("secret");
     expect(plugin.admin.settingsSchema?.queryApiKey.type).toBe("secret");
+    expect(plugin.admin.settingsSchema?.analyticsApiKey.type).toBe("secret");
     expect(plugin.id).toBe("emdash-algolia");
     expect(plugin.version).toBe("0.1.0");
   });

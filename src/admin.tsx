@@ -1,18 +1,38 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { apiFetch, parseApiResponse } from "emdash/plugin-utils";
 
+import type { AnalyticsStatus } from "./analytics-types.js";
 import type { SyncRun, SyncStatus } from "./sync-types.js";
 
 const STATUS_URL = "/_emdash/api/plugins/emdash-algolia/sync-status";
 const START_URL = "/_emdash/api/plugins/emdash-algolia/sync-start";
 const STOP_URL = "/_emdash/api/plugins/emdash-algolia/sync-stop";
+const ANALYTICS_URL = "/_emdash/api/plugins/emdash-algolia/analytics";
 
 const STATUS_LABEL: Record<SyncRun["status"], string> = {
-  running: "Running",
+  running: "Syncing",
   done: "Complete",
   failed: "Failed",
   cancelled: "Stopped",
 };
+
+function actionButtonStyle(kind: "start" | "stop", disabled: boolean): CSSProperties {
+  return {
+    justifySelf: "start",
+    width: "fit-content",
+    appearance: "none",
+    border: "1px solid #1c1917",
+    borderRadius: "0.375rem",
+    background: kind === "start" ? "#1c1917" : "#fff",
+    color: kind === "start" ? "#fff" : "#1c1917",
+    padding: "0.55rem 0.95rem",
+    font: "inherit",
+    fontWeight: 600,
+    lineHeight: 1.2,
+    cursor: disabled ? "default" : "pointer",
+    opacity: disabled ? 0.6 : 1,
+  };
+}
 
 function SyncProgress({ run }: { run: SyncRun }) {
   if (run.status === "running") {
@@ -28,7 +48,9 @@ export function SyncPage() {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [starting, setStarting] = useState(false);
   const watching = status?.status === "running" || Boolean(status?.runs.some((run) => run.status === "running"));
+  const syncing = watching || starting;
 
   const load = useCallback(async () => {
     try {
@@ -53,7 +75,9 @@ export function SyncPage() {
   }, [watching, load]);
 
   async function run(url: string) {
+    const isStart = url === START_URL;
     setPending(true);
+    if (isStart) setStarting(true);
     try {
       const response = await apiFetch(url, {
         method: "POST",
@@ -66,8 +90,11 @@ export function SyncPage() {
       setError(cause instanceof Error ? cause.message : "Sync request failed.");
     } finally {
       setPending(false);
+      if (isStart) setStarting(false);
     }
   }
+
+  const liveCollection = status?.status === "running" ? status.collection : null;
 
   return (
     <section style={{ display: "grid", gap: "1rem", maxWidth: "40rem" }}>
@@ -78,6 +105,40 @@ export function SyncPage() {
         is running.
       </p>
       {error ? <p role="alert">{error}</p> : null}
+      <div role="status" aria-live="polite" style={{ display: "grid", gap: "0.5rem" }}>
+        <strong>{syncing ? "Syncing now" : "Not syncing"}</strong>
+        {syncing ? (
+          <>
+            <span>{liveCollection ? `Collection: ${liveCollection}.` : "Sending published entries."}</span>
+            <progress aria-label="Sync in progress" style={{ width: "100%" }} />
+            {status?.status === "running" ? (
+              <span>
+                Indexed {status.indexed}. Failed {status.failed}.
+              </span>
+            ) : null}
+            {status?.status === "running" && status.message ? <span>{status.message}</span> : null}
+          </>
+        ) : null}
+        {watching ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void run(STOP_URL)}
+            style={actionButtonStyle("stop", pending)}
+          >
+            Stop sync
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void run(START_URL)}
+            style={actionButtonStyle("start", pending)}
+          >
+            {starting ? "Syncing…" : "Start sync"}
+          </button>
+        )}
+      </div>
       <h2 style={{ fontSize: "1.1rem", fontWeight: 600 }}>Indexes</h2>
       {status && status.indexes.length > 0 ? (
         <ul>
@@ -113,14 +174,71 @@ export function SyncPage() {
       ) : (
         <p>{status ? "No syncs yet." : "Loading syncs…"}</p>
       )}
-      {watching ? (
-        <button type="button" disabled={pending} onClick={() => void run(STOP_URL)}>
-          Stop sync
+    </section>
+  );
+}
+
+export function AnalyticsPage() {
+  const [stats, setStats] = useState<AnalyticsStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const load = useCallback(async () => {
+    setPending(true);
+    try {
+      const response = await apiFetch(ANALYTICS_URL);
+      setStats(await parseApiResponse<AnalyticsStatus>(response, "Could not load analytics."));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load analytics.");
+    } finally {
+      setPending(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const region = stats?.region === "de" ? "Europe" : stats?.region === "us" ? "United States" : null;
+
+  return (
+    <section style={{ display: "grid", gap: "1rem", maxWidth: "40rem" }}>
+      <h1 style={{ fontSize: "1.5rem", fontWeight: 600 }}>Analytics</h1>
+      <p>Record counts use the query key. Search counts use the Analytics API key and cover the last 8 days.</p>
+      {error ? <p role="alert">{error}</p> : null}
+      {stats && !stats.configured ? <p role="alert">{stats.message}</p> : null}
+      {stats?.configured ? (
+        <>
+          {region ? <p>Region: {region}.</p> : null}
+          {stats.message ? <p role="alert">{stats.message}</p> : null}
+          {stats.indexes.length > 0 ? (
+            <ul style={{ display: "grid", gap: "1rem", margin: 0, padding: 0, listStyle: "none" }}>
+              {stats.indexes.map((row) => (
+                <li key={row.indexName} style={{ display: "grid", gap: "0.25rem" }}>
+                  <strong>{row.indexName}</strong>
+                  <span>{row.collections.join(", ")}</span>
+                  <span>
+                    {row.records === null
+                      ? "Records unavailable."
+                      : `${row.recordsApproximate ? "About " : ""}${row.records} records.`}
+                  </span>
+                  <span>
+                    {row.searches === null ? "Searches unavailable." : `${row.searches} searches in the last 8 days.`}
+                  </span>
+                  {row.error ? <span>{row.error}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      ) : null}
+      {stats ? (
+        <button type="button" disabled={pending} onClick={() => void load()} style={actionButtonStyle("start", pending)}>
+          {pending ? "Loading…" : "Refresh"}
         </button>
       ) : (
-        <button type="button" disabled={pending} onClick={() => void run(START_URL)}>
-          Start sync
-        </button>
+        <p>Loading stats…</p>
       )}
     </section>
   );
@@ -128,4 +246,5 @@ export function SyncPage() {
 
 export const pages = {
   "/sync": SyncPage,
+  "/analytics": AnalyticsPage,
 };

@@ -3,6 +3,7 @@ export const PLUGIN_VERSION = "0.1.0";
 export const ENTRYPOINT = "emdash-algolia";
 export const SETTINGS_PAGE = "/settings";
 export const SYNC_PAGE = "/sync";
+export const ANALYTICS_PAGE = "/analytics";
 export const REINDEX_STATE_KEY = "state:reindex";
 export const REINDEX_PAGE_SIZE = 20;
 export const SYNC_STATE_KEY = "state:sync";

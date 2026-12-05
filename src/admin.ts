@@ -2,7 +2,7 @@ import { blocks, elements, type BlockResponse } from "@emdash-cms/blocks/server"
 import type { RouteContext } from "emdash";
 
 import { runSearch, type SearchHit } from "./algolia.js";
-import { SETTINGS_PAGE, SYNC_PAGE } from "./constants.js";
+import { ANALYTICS_PAGE, SETTINGS_PAGE, SYNC_PAGE } from "./constants.js";
 import {
   AlgoliaNotConfiguredError,
   AlgoliaRequestError,
@@ -77,6 +77,16 @@ function renderPage(
     }),
     elements.secretInput("write_api_key", "Write API key", { hasValue: snapshot.writeKeySet }),
     elements.secretInput("query_api_key", "Query API key", { hasValue: snapshot.queryKeySet }),
+    elements.secretInput("analytics_api_key", "Analytics API key", { hasValue: snapshot.analyticsKeySet }),
+    elements.select(
+      "analytics_region",
+      "Analytics region",
+      [
+        { label: "United States", value: "us" },
+        { label: "Europe", value: "de" },
+      ],
+      { initialValue: snapshot.analyticsRegion },
+    ),
     ...rows.flatMap((row) => {
       const collection = collections.find((item) => item.slug === row.collection);
       const label = collection?.label ?? row.collection;
@@ -122,12 +132,25 @@ function renderPage(
           }),
         ]
       : []),
+    ...(snapshot.analyticsKeySet
+      ? [
+          elements.button("clear_analytics_api_key", "Clear analytics API key", {
+            style: "danger" as const,
+            confirm: {
+              title: "Clear analytics API key?",
+              text: "The Analytics page stays hidden until you save a new analytics key.",
+              confirm: "Clear key",
+              deny: "Cancel",
+            },
+          }),
+        ]
+      : []),
   ];
   const response: BlockResponse = {
     blocks: [
       blocks.header("Algolia"),
       blocks.context(
-        "Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Indexing uses the write key. Search from the site with emdash-algolia/search uses the query key. Both calls stay on the server. Neither key is returned to the browser.",
+        "Published entries in an enabled collection are sent to the index named here. Drafts, scheduled entries, and unpublished edits of a published entry stay out until you publish. Indexing uses the write key. Search from the site with emdash-algolia/search uses the query key. Stats use an Analytics API key with the analytics permission. Every call stays on the server. No key is returned to the browser.",
       ),
       blocks.form({
         blockId: "settings",
@@ -142,6 +165,13 @@ function renderPage(
           accessory: elements.link("Open sync", { kind: "plugin-page", path: SYNC_PAGE }, { appearance: "primary" }),
         },
       ),
+      blocks.section("Analytics shows the records in each index and the searches Algolia counted over the last 8 days.", {
+        accessory: elements.link(
+          "Open analytics",
+          { kind: "plugin-page", path: ANALYTICS_PAGE },
+          { appearance: "primary" },
+        ),
+      }),
       blocks.divider(),
       blocks.header("Test search"),
     ],
@@ -230,6 +260,11 @@ export async function handleAdmin(ctx: RouteContext): Promise<BlockResponse> {
   if (interaction.type === "block_action" && interaction.action_id === "clear_query_api_key") {
     await ctx.settings.delete("queryApiKey");
     return toast(renderPage(await read(), collections), "Query API key cleared.", "success");
+  }
+
+  if (interaction.type === "block_action" && interaction.action_id === "clear_analytics_api_key") {
+    await ctx.settings.delete("analyticsApiKey");
+    return toast(renderPage(await read(), collections), "Analytics API key cleared.", "success");
   }
 
   if (interaction.type === "form_submit" && interaction.action_id === "test_search") {

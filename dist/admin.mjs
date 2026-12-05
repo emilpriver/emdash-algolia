@@ -1,16 +1,34 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, parseApiResponse } from "emdash/plugin-utils";
-import { jsx, jsxs } from "react/jsx-runtime";
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 // src/admin.tsx
 const STATUS_URL = "/_emdash/api/plugins/emdash-algolia/sync-status";
 const START_URL = "/_emdash/api/plugins/emdash-algolia/sync-start";
 const STOP_URL = "/_emdash/api/plugins/emdash-algolia/sync-stop";
+const ANALYTICS_URL = "/_emdash/api/plugins/emdash-algolia/analytics";
 const STATUS_LABEL = {
-	running: "Running",
+	running: "Syncing",
 	done: "Complete",
 	failed: "Failed",
 	cancelled: "Stopped"
 };
+function actionButtonStyle(kind, disabled) {
+	return {
+		justifySelf: "start",
+		width: "fit-content",
+		appearance: "none",
+		border: "1px solid #1c1917",
+		borderRadius: "0.375rem",
+		background: kind === "start" ? "#1c1917" : "#fff",
+		color: kind === "start" ? "#fff" : "#1c1917",
+		padding: "0.55rem 0.95rem",
+		font: "inherit",
+		fontWeight: 600,
+		lineHeight: 1.2,
+		cursor: disabled ? "default" : "pointer",
+		opacity: disabled ? .6 : 1
+	};
+}
 function SyncProgress({ run }) {
 	if (run.status === "running") return /* @__PURE__ */ jsx("progress", {
 		"aria-label": "Sync in progress",
@@ -28,7 +46,9 @@ function SyncPage() {
 	const [status, setStatus] = useState(null);
 	const [error, setError] = useState(null);
 	const [pending, setPending] = useState(false);
+	const [starting, setStarting] = useState(false);
 	const watching = status?.status === "running" || Boolean(status?.runs.some((run) => run.status === "running"));
+	const syncing = watching || starting;
 	const load = useCallback(async () => {
 		try {
 			const response = await apiFetch(STATUS_URL);
@@ -49,7 +69,9 @@ function SyncPage() {
 		return () => clearInterval(timer);
 	}, [watching, load]);
 	async function run(url) {
+		const isStart = url === START_URL;
 		setPending(true);
+		if (isStart) setStarting(true);
 		try {
 			const response = await apiFetch(url, {
 				method: "POST",
@@ -62,8 +84,10 @@ function SyncPage() {
 			setError(cause instanceof Error ? cause.message : "Sync request failed.");
 		} finally {
 			setPending(false);
+			if (isStart) setStarting(false);
 		}
 	}
+	const liveCollection = status?.status === "running" ? status.collection : null;
 	return /* @__PURE__ */ jsxs("section", {
 		style: {
 			display: "grid",
@@ -83,6 +107,45 @@ function SyncPage() {
 				role: "alert",
 				children: error
 			}) : null,
+			/* @__PURE__ */ jsxs("div", {
+				role: "status",
+				"aria-live": "polite",
+				style: {
+					display: "grid",
+					gap: "0.5rem"
+				},
+				children: [
+					/* @__PURE__ */ jsx("strong", { children: syncing ? "Syncing now" : "Not syncing" }),
+					syncing ? /* @__PURE__ */ jsxs(Fragment, { children: [
+						/* @__PURE__ */ jsx("span", { children: liveCollection ? `Collection: ${liveCollection}.` : "Sending published entries." }),
+						/* @__PURE__ */ jsx("progress", {
+							"aria-label": "Sync in progress",
+							style: { width: "100%" }
+						}),
+						status?.status === "running" ? /* @__PURE__ */ jsxs("span", { children: [
+							"Indexed ",
+							status.indexed,
+							". Failed ",
+							status.failed,
+							"."
+						] }) : null,
+						status?.status === "running" && status.message ? /* @__PURE__ */ jsx("span", { children: status.message }) : null
+					] }) : null,
+					watching ? /* @__PURE__ */ jsx("button", {
+						type: "button",
+						disabled: pending,
+						onClick: () => void run(STOP_URL),
+						style: actionButtonStyle("stop", pending),
+						children: "Stop sync"
+					}) : /* @__PURE__ */ jsx("button", {
+						type: "button",
+						disabled: pending,
+						onClick: () => void run(START_URL),
+						style: actionButtonStyle("start", pending),
+						children: starting ? "Syncing…" : "Start sync"
+					})
+				]
+			}),
 			/* @__PURE__ */ jsx("h2", {
 				style: {
 					fontSize: "1.1rem",
@@ -135,20 +198,98 @@ function SyncPage() {
 						] })
 					]
 				}, run.id))
-			}) : /* @__PURE__ */ jsx("p", { children: status ? "No syncs yet." : "Loading syncs…" }),
-			watching ? /* @__PURE__ */ jsx("button", {
-				type: "button",
-				disabled: pending,
-				onClick: () => void run(STOP_URL),
-				children: "Stop sync"
-			}) : /* @__PURE__ */ jsx("button", {
-				type: "button",
-				disabled: pending,
-				onClick: () => void run(START_URL),
-				children: "Start sync"
-			})
+			}) : /* @__PURE__ */ jsx("p", { children: status ? "No syncs yet." : "Loading syncs…" })
 		]
 	});
 }
-const pages = { "/sync": SyncPage };
-export { SyncPage, pages };
+function AnalyticsPage() {
+	const [stats, setStats] = useState(null);
+	const [error, setError] = useState(null);
+	const [pending, setPending] = useState(false);
+	const load = useCallback(async () => {
+		setPending(true);
+		try {
+			const response = await apiFetch(ANALYTICS_URL);
+			setStats(await parseApiResponse(response, "Could not load analytics."));
+			setError(null);
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : "Could not load analytics.");
+		} finally {
+			setPending(false);
+		}
+	}, []);
+	useEffect(() => {
+		load();
+	}, [load]);
+	const region = stats?.region === "de" ? "Europe" : stats?.region === "us" ? "United States" : null;
+	return /* @__PURE__ */ jsxs("section", {
+		style: {
+			display: "grid",
+			gap: "1rem",
+			maxWidth: "40rem"
+		},
+		children: [
+			/* @__PURE__ */ jsx("h1", {
+				style: {
+					fontSize: "1.5rem",
+					fontWeight: 600
+				},
+				children: "Analytics"
+			}),
+			/* @__PURE__ */ jsx("p", { children: "Record counts use the query key. Search counts use the Analytics API key and cover the last 8 days." }),
+			error ? /* @__PURE__ */ jsx("p", {
+				role: "alert",
+				children: error
+			}) : null,
+			stats && !stats.configured ? /* @__PURE__ */ jsx("p", {
+				role: "alert",
+				children: stats.message
+			}) : null,
+			stats?.configured ? /* @__PURE__ */ jsxs(Fragment, { children: [
+				region ? /* @__PURE__ */ jsxs("p", { children: [
+					"Region: ",
+					region,
+					"."
+				] }) : null,
+				stats.message ? /* @__PURE__ */ jsx("p", {
+					role: "alert",
+					children: stats.message
+				}) : null,
+				stats.indexes.length > 0 ? /* @__PURE__ */ jsx("ul", {
+					style: {
+						display: "grid",
+						gap: "1rem",
+						margin: 0,
+						padding: 0,
+						listStyle: "none"
+					},
+					children: stats.indexes.map((row) => /* @__PURE__ */ jsxs("li", {
+						style: {
+							display: "grid",
+							gap: "0.25rem"
+						},
+						children: [
+							/* @__PURE__ */ jsx("strong", { children: row.indexName }),
+							/* @__PURE__ */ jsx("span", { children: row.collections.join(", ") }),
+							/* @__PURE__ */ jsx("span", { children: row.records === null ? "Records unavailable." : `${row.recordsApproximate ? "About " : ""}${row.records} records.` }),
+							/* @__PURE__ */ jsx("span", { children: row.searches === null ? "Searches unavailable." : `${row.searches} searches in the last 8 days.` }),
+							row.error ? /* @__PURE__ */ jsx("span", { children: row.error }) : null
+						]
+					}, row.indexName))
+				}) : null
+			] }) : null,
+			stats ? /* @__PURE__ */ jsx("button", {
+				type: "button",
+				disabled: pending,
+				onClick: () => void load(),
+				style: actionButtonStyle("start", pending),
+				children: pending ? "Loading…" : "Refresh"
+			}) : /* @__PURE__ */ jsx("p", { children: "Loading stats…" })
+		]
+	});
+}
+const pages = {
+	"/sync": SyncPage,
+	"/analytics": AnalyticsPage
+};
+export { AnalyticsPage, SyncPage, pages };

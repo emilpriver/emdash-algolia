@@ -1,5 +1,5 @@
 import { definePlugin, extractSearchableFields } from "emdash";
-import { a as configFromSettings, c as searchConfigFromSettings, d as isCollectionSlug, f as isObjectId, g as truncate, h as syncActionId, i as applySettings, l as snapshotFromSettings, m as redact, o as normalizeIndexRows, p as isRecord, r as runSearch, s as readSettings, t as createAlgoliaClient, u as indexActionId } from "./algolia-DCHR8ale.mjs";
+import { a as configFromSettings, c as searchConfigFromSettings, d as isCollectionSlug, f as isObjectId, g as truncate, h as syncActionId, i as applySettings, l as snapshotFromSettings, m as redact, o as normalizeIndexRows, p as isRecord, r as runSearch, s as readSettings, t as createAlgoliaClient, u as indexActionId } from "./algolia-BP1RiUd3.mjs";
 import { _ as SYNC_TIMEOUT_MS, a as PLUGIN_VERSION, c as SYNC_CONTINUE_A, d as SYNC_LOCK_KEY, g as SYNC_TASK, h as SYNC_STATE_KEY, i as PLUGIN_ID, l as SYNC_CONTINUE_B, m as SYNC_START_BUDGET_MS, n as ANALYTICS_PAGE, p as SYNC_PAGE, r as ENTRYPOINT, s as SYNC_BUDGET_MS, t as ADMIN_ENTRY, u as SYNC_HISTORY_KEY, v as TEXT_FIELD_TYPES } from "./constants-D4oL4LCn.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 import { t as ANALYTICS_RANGES } from "./analytics-types-BFibF0Is.mjs";
@@ -379,6 +379,73 @@ async function sendIndexMessage(message) {
 	return "sent";
 }
 // src/record.ts
+const COVER_FIELD_PRIORITY = [
+	"featured_image",
+	"cover_image",
+	"cover",
+	"cover_url",
+	"featuredImage",
+	"coverImage",
+	"image"
+];
+const INTERNAL_MEDIA_PREFIX = "/_emdash/api/media/file/";
+const ABSOLUTE_URL_RE = /^https?:\/\//i;
+const TRAILING_SLASHES_RE = /\/+$/;
+function baseOriginOf(siteUrl, publicUrl) {
+	const site = typeof siteUrl === "string" ? siteUrl.trim().replace(TRAILING_SLASHES_RE, "") : "";
+	if (site && ABSOLUTE_URL_RE.test(site)) return site;
+	if (typeof publicUrl === "string" && ABSOLUTE_URL_RE.test(publicUrl)) try {
+		return new URL(publicUrl).origin;
+	} catch {
+		return null;
+	}
+	return null;
+}
+function resolveImageHref(raw, origin) {
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+	if (ABSOLUTE_URL_RE.test(trimmed)) return trimmed;
+	if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return origin ? `${origin}${trimmed}` : trimmed;
+	return null;
+}
+function mediaFilePath(rawKey) {
+	const key = rawKey.trim();
+	if (!key) return null;
+	const segments = key.split("/");
+	if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) return `${INTERNAL_MEDIA_PREFIX}${encodeURIComponent(key)}`;
+	return `${INTERNAL_MEDIA_PREFIX}${segments.map(encodeURIComponent).join("/")}`;
+}
+function imageUrlFromValue(value, origin) {
+	if (typeof value === "string") return resolveImageHref(value, origin);
+	if (!isRecord(value)) return null;
+	if (typeof value.src === "string") {
+		const resolved = resolveImageHref(value.src, origin);
+		if (resolved) return resolved;
+	}
+	if (typeof value.url === "string") {
+		const resolved = resolveImageHref(value.url, origin);
+		if (resolved) return resolved;
+	}
+	const storageKey = (isRecord(value.meta) && typeof value.meta.storageKey === "string" ? value.meta.storageKey : null) ?? (typeof value.storageKey === "string" ? value.storageKey : null);
+	if (storageKey) {
+		const path = mediaFilePath(storageKey);
+		if (path) return resolveImageHref(path, origin);
+	}
+	if (typeof value.id === "string" && value.id.trim()) {
+		const id = value.id.trim();
+		if (typeof value.filename === "string" && value.filename.trim()) return resolveImageHref(`/_emdash/api/media/asset/${encodeURIComponent(id)}/${encodeURIComponent(value.filename.trim())}`, origin);
+		const path = mediaFilePath(id);
+		if (path) return resolveImageHref(path, origin);
+	}
+	return null;
+}
+function coverUrlOf(data, coverFields, origin) {
+	for (const field of coverFields) {
+		const resolved = imageUrlFromValue(data[field], origin);
+		if (resolved) return resolved;
+	}
+	return null;
+}
 function entryFromContent(content) {
 	if (typeof content.id !== "string" || !isObjectId(content.id)) return null;
 	return {
@@ -391,15 +458,29 @@ function entryFromContent(content) {
 }
 function fieldsFor(schema) {
 	const titleField = schema?.titleField || "title";
+	const schemaFields = schema?.fields ?? [];
+	const bodyFields = schemaFields.filter((field) => field.slug !== titleField && TEXT_FIELD_TYPES.has(field.type)).map((field) => field.slug);
+	if (!schema) return {
+		titleField,
+		bodyFields,
+		coverFields: [...COVER_FIELD_PRIORITY]
+	};
+	const imageSlugs = schemaFields.filter((field) => field.type === "image").map((field) => field.slug);
+	const coverFields = [];
+	for (const preferred of COVER_FIELD_PRIORITY) if (imageSlugs.includes(preferred)) coverFields.push(preferred);
+	if (!coverFields.includes("cover_url") && schemaFields.some((field) => field.slug === "cover_url" && (field.type === "url" || field.type === "string"))) coverFields.push("cover_url");
+	for (const slug of imageSlugs) if (!coverFields.includes(slug)) coverFields.push(slug);
 	return {
 		titleField,
-		bodyFields: (schema?.fields ?? []).filter((field) => field.slug !== titleField && TEXT_FIELD_TYPES.has(field.type)).map((field) => field.slug)
+		bodyFields,
+		coverFields
 	};
 }
-function buildRecord(entry, collection, url, fields) {
+function buildRecord(entry, collection, url, fields, siteUrl) {
 	const extracted = extractSearchableFields(entry.data, [fields.titleField, ...fields.bodyFields]);
 	const title = truncate(extracted[fields.titleField] ?? "", 300) || entry.slug || entry.id;
 	const excerpt = truncate(fields.bodyFields.map((field) => extracted[field] ?? "").filter((value) => value.trim().length > 0).join("\n\n"), 500);
+	const coverUrl = coverUrlOf(entry.data, fields.coverFields ?? COVER_FIELD_PRIORITY, baseOriginOf(siteUrl, url));
 	return {
 		objectID: entry.id,
 		title,
@@ -408,7 +489,8 @@ function buildRecord(entry, collection, url, fields) {
 		locale: entry.locale,
 		updatedAt: entry.updatedAt,
 		collection,
-		excerpt
+		excerpt,
+		...coverUrl ? { cover_url: coverUrl } : {}
 	};
 }
 // src/indexing.ts
@@ -452,7 +534,7 @@ async function entryRecord(ctx, collection, content) {
 		ctx.log.warn("Algolia skipped an entry without a usable id", { collection });
 		return null;
 	}
-	return buildRecord(entry, collection, await publicUrl(ctx, collection, entry.id), fieldsFor(await schemaFor(ctx, collection)));
+	return buildRecord(entry, collection, await publicUrl(ctx, collection, entry.id), fieldsFor(await schemaFor(ctx, collection)), ctx.site?.url ?? null);
 }
 async function saveEntry(ctx, client, indexName, collection, content) {
 	const record = await entryRecord(ctx, collection, content);

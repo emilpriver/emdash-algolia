@@ -31,6 +31,7 @@ interface SearchHit {
   updatedAt: string | null;
   collection: string;
   excerpt: string;
+  cover_url?: string;
 }
 interface SearchResult {
   hits: SearchHit[];

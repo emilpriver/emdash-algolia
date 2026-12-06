@@ -1,5 +1,5 @@
 import { PluginSettingEncryptionError, getPluginSettings } from "emdash";
-import { c as searchConfigFromSettings, n as normalizeSearchQuery, r as runSearch } from "./algolia-DCHR8ale.mjs";
+import { c as searchConfigFromSettings, n as normalizeSearchQuery, r as runSearch } from "./algolia-BP1RiUd3.mjs";
 import { i as PLUGIN_ID } from "./constants-D4oL4LCn.mjs";
 import { i as SearchInputError, n as AlgoliaRequestError, r as CollectionNotIndexedError, t as AlgoliaNotConfiguredError } from "./errors-C64GgxEk.mjs";
 // src/server-guard.ts

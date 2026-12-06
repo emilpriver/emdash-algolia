@@ -99,7 +99,7 @@ const results = await search({
 
 - **Published only:** Publish indexes the entry; live saves update it. Drafts, scheduled posts, and unpublished edits to live entries are skipped.
 - **Removals:** Unpublish and delete remove the record. Restored entries stay out until published again.
-- **Record fields:** `objectID` (entry ID), `title`, `slug`, `url`, `locale`, `updatedAt`, `collection`, and plain-text `excerpt`.
+- **Record fields:** `objectID` (entry ID), `title`, `slug`, `url`, `locale`, `updatedAt`, `collection`, plain-text `excerpt`, and `cover_url` (when a cover image exists).
 - **Safe failures:** Missing config or Algolia errors are logged and do not block saving.
 
 ## Admin pages

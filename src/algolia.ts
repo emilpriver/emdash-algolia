@@ -29,6 +29,7 @@ const RETRIEVED = [
   "updatedAt",
   "collection",
   "excerpt",
+  "cover_url",
 ];
 
 export function createAlgoliaClient(appId: string, apiKey: string, fetchImpl: FetchLike) {
@@ -181,6 +182,10 @@ function stringOrNull(value: unknown): string | null {
 
 function hitFrom(value: unknown, fallbackCollection: string): SearchHit | null {
   if (!isRecord(value) || typeof value.objectID !== "string") return null;
+  const coverUrl =
+    typeof value.cover_url === "string" && value.cover_url.trim().length > 0
+      ? value.cover_url
+      : undefined;
   return {
     objectID: value.objectID,
     title: typeof value.title === "string" ? value.title : "",
@@ -190,6 +195,7 @@ function hitFrom(value: unknown, fallbackCollection: string): SearchHit | null {
     updatedAt: stringOrNull(value.updatedAt),
     collection: typeof value.collection === "string" ? value.collection : fallbackCollection,
     excerpt: typeof value.excerpt === "string" ? value.excerpt : "",
+    ...(coverUrl ? { cover_url: coverUrl } : {}),
   };
 }
 

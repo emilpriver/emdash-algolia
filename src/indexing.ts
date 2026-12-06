@@ -89,6 +89,7 @@ async function entryRecord(
     collection,
     await publicUrl(ctx, collection, entry.id),
     fieldsFor(await schemaFor(ctx, collection)),
+    ctx.site?.url ?? null,
   );
 }
 

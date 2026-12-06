@@ -186,7 +186,8 @@ const RETRIEVED = [
 	"locale",
 	"updatedAt",
 	"collection",
-	"excerpt"
+	"excerpt",
+	"cover_url"
 ];
 function createAlgoliaClient(appId, apiKey, fetchImpl) {
 	if (!isAppId(appId)) throw new SearchInputError("Application ID must contain only letters and numbers.");
@@ -293,6 +294,7 @@ function stringOrNull(value) {
 }
 function hitFrom(value, fallbackCollection) {
 	if (!isRecord(value) || typeof value.objectID !== "string") return null;
+	const coverUrl = typeof value.cover_url === "string" && value.cover_url.trim().length > 0 ? value.cover_url : void 0;
 	return {
 		objectID: value.objectID,
 		title: typeof value.title === "string" ? value.title : "",
@@ -301,7 +303,8 @@ function hitFrom(value, fallbackCollection) {
 		locale: stringOrNull(value.locale),
 		updatedAt: stringOrNull(value.updatedAt),
 		collection: typeof value.collection === "string" ? value.collection : fallbackCollection,
-		excerpt: typeof value.excerpt === "string" ? value.excerpt : ""
+		excerpt: typeof value.excerpt === "string" ? value.excerpt : "",
+		...coverUrl ? { cover_url: coverUrl } : {}
 	};
 }
 function count(value, fallback) {

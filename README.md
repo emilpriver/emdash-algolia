@@ -1,6 +1,6 @@
 # emdash-algolia
 
-**Work in progress.** The admin screens and the sync behavior can still change. Use it on a site you can reindex.
+The admin screens and the sync behavior can still change. Use it on a site you can reindex.
 
 Index published EmDash entries in Algolia, and search those indexes from server code. Requires EmDash 1.5 or newer.
 

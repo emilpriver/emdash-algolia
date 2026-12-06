@@ -68,7 +68,7 @@ Requires EmDash 1.5+ and Node 22.16+. Native plugin (runs in the site process, n
 
 **Done when:** publishing an entry shows it as indexed in the content editor sidebar.
 
-## Queues (no cron needed)
+## Queues
 
 Indexing runs on Cloudflare Queues. Normal publishing, updates, deletes, and syncs need no Cron Trigger.
 

@@ -1,81 +1,123 @@
 # emdash-algolia
 
-The admin screens and the sync behavior can still change. Use it on a site you can reindex.
+Index published EmDash entries in Algolia via Cloudflare Queues and search them from server code.
 
-Index published EmDash entries in Algolia, and search those indexes from server code. Requires EmDash 1.5 or newer.
+Requires EmDash 1.5+ and Node 22.16+. Native plugin (runs in the site process, not sandboxed). Admin screens and sync behavior can still change; use on a site you can reindex.
 
-This is a native plugin. It runs in the site process because `emdash-algolia/search` has to read the query API key from the database. Install it only if you trust this package. The capability list below gates `ctx` APIs. It is not a sandbox.
+## Setup (~5 minutes)
 
-## Install
+1. Install from GitHub:
 
-The package is not on npm yet. Install it from GitHub. Node 22.16 or newer is required.
+   ```bash
+   pnpm add github:emilpriver/emdash-algolia
+   ```
 
-```bash
-pnpm add github:emilpriver/emdash-algolia
-```
+2. Register the plugin in `astro.config.mjs` with your queue binding name (`queue` is required):
 
-```js
-import { defineConfig } from "astro/config";
-import emdash from "emdash/astro";
-import { emdashAlgolia } from "emdash-algolia";
+   ```js
+   import { defineConfig } from "astro/config";
+   import emdash from "emdash/astro";
+   import { emdashAlgolia } from "emdash-algolia";
 
-export default defineConfig({
-  integrations: [
-    emdash({
-      plugins: [emdashAlgolia({ queue: "ALGOLIA_SYNC" })],
-    }),
-  ],
-});
-```
+   export default defineConfig({
+     integrations: [
+       emdash({
+         plugins: [emdashAlgolia({ queue: "ALGOLIA_SYNC" })],
+       }),
+     ],
+   });
+   ```
 
-`queue` is required. It is the producer binding name in the Worker config. On Cloudflare, export `queue` from `emdash-algolia/worker` on the Worker entry and declare that binding in the Wrangler config.
+3. Create a Cloudflare Queue and bind it in `wrangler.jsonc`:
 
-Set `EMDASH_ENCRYPTION_KEY` before saving the API keys. EmDash encrypts the write and query keys with it. A database backup cannot decrypt them without that key.
+   ```bash
+   npx wrangler queues create my-algolia-sync
+   ```
 
-Open **Algolia** in the admin. **Configuration** is the first page. Save the Application ID, Write API key, and Query API key. Leaving a key field blank keeps the saved key. Use **Clear write API key** or **Clear query API key** to delete one. For each collection, turn on sync and set the Algolia index name. Collections you leave off are not indexed.
+   ```jsonc
+   {
+     "queues": {
+       "producers": [
+         { "binding": "ALGOLIA_SYNC", "queue": "my-algolia-sync" }
+       ],
+       "consumers": [
+         {
+           "queue": "my-algolia-sync",
+           "max_batch_size": 1,
+           "max_batch_timeout": 1,
+           "max_retries": 5
+         }
+       ]
+     }
+   }
+   ```
 
-Indexing uses the write key to add and remove records. Search uses the query key on the server. Neither key is returned to the browser. Do not save the Admin API key.
+4. Export `queue` from `emdash-algolia/worker` in `src/worker.ts`:
 
-## Search
+   ```ts
+   import handler, { PluginBridge } from "@emdash-cms/cloudflare/worker";
+   import { queue } from "emdash-algolia/worker";
+
+   export { PluginBridge };
+   export default { ...handler, queue } satisfies ExportedHandler;
+   ```
+
+5. Set `EMDASH_ENCRYPTION_KEY`, deploy, then open **Algolia → Configuration** in EmDash admin:
+   - Save your **Application ID**, **Write API key**, and **Query API key** (never save the Admin API key).
+   - Turn on sync and set an Algolia index name for each collection to index.
+
+**Done when:** publishing an entry shows it as indexed in the content editor sidebar.
+
+## Queues (no cron needed)
+
+Indexing runs on Cloudflare Queues. Normal publishing, updates, deletes, and syncs need no Cron Trigger.
+
+- **Single changes:** Publish, live save, unpublish, and delete push the entry ID to your `queue` binding.
+- **Consumer:** `emdash-algolia/worker` re-reads the entry, writes or deletes the Algolia record, and retries failures up to 5 times.
+- **Full sync:** **Algolia → Sync** enqueues published entry IDs onto the same queue; the worker indexes them asynchronously.
+- **Local fallback:** When the queue binding is absent (local Node or Bun dev), saves write directly to Algolia.
+- **Optional cron (`* * * * *`):** Only needed if you use EmDash scheduled publishing or have a very large catalog that cannot finish listing IDs within 3 seconds.
+
+## Search (server only)
 
 ```ts
 import { search } from "emdash-algolia/search";
 
 const results = await search({
-  collection: "articles",
+  collection: "articles", // EmDash collection slug, not Algolia index name
   query: "launch",
   page: 0,
-  hitsPerPage: 10,
+  hitsPerPage: 10, // integer 1–20
 });
 ```
 
-Call it from Astro server code. `collection` is an EmDash collection slug, not an Algolia index name. Only enabled collections can be searched. `hitsPerPage` is an integer from 1 to 20. The result is hits and counts. It does not include either API key.
-
-Importing this module from the browser throws.
+- Run from Astro server code only; calling `search()` in the browser throws.
+- Only enabled collections are searchable.
+- Write and query API keys stay encrypted on the server and are never returned to the browser.
 
 ## What gets indexed
 
-Only a published entry is indexed. Publish writes it. A later save writes it again only when that save is the live entry. A draft, a scheduled entry, and any other status are skipped. Saving unpublished edits of an already published article does not change its Algolia record: EmDash keeps the status as published and sends the draft text on the save hook, and this plugin ignores that payload.
+- **Published only:** Publish indexes the entry; live saves update it. Drafts, scheduled posts, and unpublished edits to live entries are skipped.
+- **Removals:** Unpublish and delete remove the record. Restored entries stay out until published again.
+- **Record fields:** `objectID` (entry ID), `title`, `slug`, `url`, `locale`, `updatedAt`, `collection`, and plain-text `excerpt`.
+- **Safe failures:** Missing config or Algolia errors are logged and do not block saving.
 
-Scheduling uses EmDash's own scheduler. The post stays out of Algolia until that scheduler publishes it, which then runs the normal publish hook. On Node or Bun, EmDash checks about once a minute. On Cloudflare, the site needs a Cron Trigger of `* * * * *`. That trigger is also what keeps listing a large sync after you leave the page. Cancelling a schedule leaves an unpublished post out of the index. A published post with a future edit stays indexed as the live version until that edit publishes.
+## Admin pages
 
-Unpublish and delete remove the record. Restored entries stay out until they are published again. Reindex reads the published rows, so it repairs an index that picked up draft text before this rule.
-
-The record id is the entry id. The content editor sidebar looks that id up and says whether the entry is in its index. The lookup uses the query key, stays on the server, and does not count as a search. Fields are title, slug, public URL, locale, updatedAt, collection, and a short plain-text excerpt. A missing configuration or an Algolia error is logged and does not fail the save.
-
-**Analytics** is its own admin page. It needs an Analytics API key with the analytics permission, saved in Configuration, plus the region from Algolia's Infrastructure page (`us` or `de`). Without that key the page says an Analytics API key is required. With the key, each enabled index shows its record count and its searches for the last 1 to 7 days. The bars are one per day, or those days added up by week or month. Algolia keeps a daily count, so a week or month bar is the sum of its days. Record counts use the query key and are not added to the search total. Collections that share an index name are shown once.
-
-**Sync** walks enabled collections in the background. It upserts published entries by id and does not clear the Algolia index first. Open **Sync**, choose **Start sync**, and leave the page. The page lists each run and the indexes it covers, and it polls every few seconds while a sync is running. A running sync shows an indeterminate progress bar, because the entry list has no total. A finished sync fills the bar. Stopped and failed runs show their counts. The latest 20 runs stay on the page. **Stop sync** cancels the rest. `emdashAlgolia({ queue })` requires `queue`. That value is the producer binding in the Worker config, such as `ALGOLIA_SYNC`, and the Cloudflare queue itself stays in that config. On Cloudflare the plugin reads the binding from the Worker env. A publish, save, unpublish, or delete sends the entry id there, and a full sync only lists published ids onto the same queue. The site Worker exports `queue` from `emdash-algolia/worker`. That consumer reads each row again and writes Algolia, so a large sync is not limited to the time inside one cron run. When the binding is missing, a save writes Algolia directly. A full sync then stays on the cron: on Node or Bun the next batch runs within a couple of seconds, and on Cloudflare it continues on the minute cron, up to 12 seconds at a time. A sync does not remove Algolia records for entries that were deleted while the plugin was off.
+1. **Configuration** (first page): Save or clear Application ID, Write/Query/Analytics keys, analytics region (`us` or `de`), and collection index mappings. Blank key fields keep the saved key.
+2. **Sync**: Start or stop a full reindex of published entries and inspect the latest 20 runs. Upserts by ID without clearing the index or deleting orphaned records.
+3. **Analytics**: Record counts and search volume for the last **1 to 7 days** by day, week, or month. Needs an Analytics API key (`analytics` permission) and region (`us` or `de`).
+4. **Editor sidebar**: Shows whether the current entry exists in Algolia (server-side lookup, excluded from search analytics).
 
 ## Access
 
 | Capability | Why |
 | --- | --- |
-| `content:read` | Read published entries and their public URLs |
-| `schema:read` | List collections for the index map and text fields |
-| `network:request:unrestricted` | Call `https://{applicationId}.algolia.net`. The application id comes from settings, so it cannot be a fixed host. |
+| `content:read` | Read published entries and public URLs |
+| `schema:read` | Read collections and text fields |
+| `network:request:unrestricted` | Call `https://{applicationId}.algolia.net` (host comes from settings) |
 
-`allowedHosts` is empty, which is required for unrestricted network access.
+`allowedHosts` is `[]` (required for unrestricted network access).
 
 ## Development
 

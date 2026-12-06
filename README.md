@@ -97,9 +97,23 @@ const results = await search({
 
 ## What gets indexed
 
+```json
+{
+  "objectID": "01JXYZ8A9B2C3D4E5F6G7H8J9K",
+  "title": "Launch",
+  "slug": "launch",
+  "url": "https://example.com/blog/launch",
+  "locale": "en",
+  "updatedAt": "2026-01-02T00:00:00.000Z",
+  "collection": "posts",
+  "excerpt": "Short plain-text excerpt from the entry body.",
+  "cover_url": "https://example.com/_emdash/api/media/file/0W8HY65PPMW6MW3PXM9DWQZGYT.png"
+}
+```
+
 - **Published only:** Publish indexes the entry; live saves update it. Drafts, scheduled posts, and unpublished edits to live entries are skipped.
 - **Removals:** Unpublish and delete remove the record. Restored entries stay out until published again.
-- **Record fields:** `objectID` (entry ID), `title`, `slug`, `url`, `locale`, `updatedAt`, `collection`, plain-text `excerpt`, and `cover_url` (when a cover image exists).
+- **Optional `cover_url`:** Resolved from the collection's cover/image field (e.g. `featured_image`) and omitted when the entry has no cover image.
 - **Safe failures:** Missing config or Algolia errors are logged and do not block saving.
 
 ## Admin pages
